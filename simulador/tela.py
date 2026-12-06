@@ -25,6 +25,15 @@ COR = {
     "conferente": (31, 95, 255), "separador": (0, 128, 128), "manutencao": (130, 60, 170),
 }
 NOME_FUNCAO = {"conferente": "conferente", "separador": "separador", "manutencao": "manutenção"}
+COR["alerta"] = (216, 30, 20)
+COR["branco"] = (255, 255, 255)
+# motivo do alerta C4 -> (texto na tela, cor)
+MOTIVO = {
+    "colisao": ("colisão", COR["alerta"]), "invasao": ("invasão", COR["alerta"]),
+    "sos": ("SOS", COR["alerta"]), "confinado_tempo": ("tempo no confinado", COR["confinado"]),
+    "confinado_lotacao": ("lotação", COR["confinado"]), "sem_sinal": ("sem sinal", COR["mudo"]),
+    "bateria_baixa": ("bateria baixa", COR["mudo"]),
+}
 ESPERAS = ("esperando pedestre", "fila", "esperando empilhadeira passar")
 
 
@@ -151,6 +160,8 @@ class Tela:
 
     # ---------- a cada quadro ----------
     def desenha(self, mundo, t, velocidade, pausado):
+        self._t = t                         # para o ícone de alerta piscar no tempo da simulação
+        self._etiquetas = []                # desenhadas por último, por cima de tudo
         tela = self.tela
         tela.blit(self._fundo, (0, 0))
         if self.mostrar_rotas:
@@ -165,6 +176,8 @@ class Tela:
         for a in mundo:
             if a.tipo == "pedestre":
                 self._pedestre(a)
+        for etiqueta in self._etiquetas:
+            self._etiqueta(*etiqueta)
         self._painel(mundo, t, velocidade, pausado)
 
     def _empilhadeira(self, a):
@@ -179,10 +192,16 @@ class Tela:
         pygame.draw.polygon(self.tela, COR["tinta"], [pt(-0.7, -0.35), pt(-0.1, -0.35), pt(-0.1, 0.35), pt(-0.7, 0.35)])
         for l in (-0.3, 0.3):               # garfos
             pygame.draw.line(self.tela, COR["tinta"], pt(0.4, l), pt(1.3, l), e(3))
-        if a.estado in ESPERAS:
-            pygame.draw.circle(self.tela, COR["espera"], self.px(a.x, a.y), int(1.4 * self.px_m), e(2))
         cx, cy = self.px(a.x, a.y)
+        if getattr(a, "freando", False):    # 3.6: anel vermelho = freio de alerta ligado
+            pygame.draw.circle(self.tela, COR["alerta"], (cx, cy), int(1.6 * self.px_m), e(3))
+        elif a.estado in ESPERAS:
+            pygame.draw.circle(self.tela, COR["espera"], (cx, cy), int(1.4 * self.px_m), e(2))
         self.tela.blit(self.f_peq.render(a.id, True, COR["tinta"]), (cx - e(18), cy - e(34)))
+        if getattr(a, "sinal", None):
+            nome, cor = MOTIVO.get(a.sinal, (a.sinal, COR["alerta"]))
+            texto = f"freando · {nome}" if getattr(a, "freando", False) else nome
+            self._etiquetas.append((texto, cor, cx, cy + int(1.6 * self.px_m) + e(10)))   # logo abaixo do anel
 
     def _pedestre(self, a):
         e = self.e
@@ -193,11 +212,53 @@ class Tela:
                 p0 = (cx + e(16) * math.cos(ang), cy + e(16) * math.sin(ang))
                 p1 = (cx + e(16) * math.cos(ang + 0.3), cy + e(16) * math.sin(ang + 0.3))
                 pygame.draw.line(self.tela, COR["tinta"], p0, p1, e(2))
-        if a.estado in ESPERAS:
+        sinal, sos = getattr(a, "sinal", None), getattr(a, "sos", False)
+        if sinal:                           # anel fixo + triângulo piscando: buzzer/LED/vibração
+            nome, cor = MOTIVO.get(sinal, (sinal, COR["alerta"]))
+            pygame.draw.circle(self.tela, cor, (cx, cy), e(12), e(2))
+            if int(getattr(self, "_t", 0) * 4) % 2 == 0:
+                self._triangulo(cx, cy - e(34), cor)
+        elif a.estado in ESPERAS:
             pygame.draw.circle(self.tela, COR["espera"], (cx, cy), e(12), e(2))
         pygame.draw.circle(self.tela, COR[a.funcao], (cx, cy), e(7))
         pygame.draw.circle(self.tela, COR["faixa"], (cx, cy), e(7), e(2))
         self.tela.blit(self.f_peq.render(a.id, True, COR["tinta"]), (cx - e(16), cy - e(22)))
+        if sos:                             # selo fixo: o botão foi apertado
+            self._etiquetas.append(("SOS", COR["alerta"], cx + e(32), cy))
+        if sinal and not (sinal == "sos" and sos):
+            self._etiquetas.append((nome, cor, cx, cy + e(18)))   # o motivo fica fixo, mesmo com o ícone apagado
+
+    def _etiqueta(self, texto, cor, cx, cy):
+        """Texto branco numa pílula colorida, centrada em (cx, cy)."""
+        e = self.e
+        txt = self.f_peq.render(texto, True, COR["branco"])
+        w, h = txt.get_width() + e(10), txt.get_height() + e(2)
+        caixa = (cx - w // 2, cy - h // 2, w, h)
+        pygame.draw.rect(self.tela, cor, caixa, border_radius=h // 2)
+        self.tela.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2 + e(1)))
+
+    def _triangulo(self, cx, cy, cor, tam=10):
+        """Triângulo de alerta com "!" centrado em (cx, cy)."""
+        e = self.e
+        d = e(tam)
+        pygame.draw.polygon(self.tela, cor, [(cx, cy - d), (cx + d, cy + d * 0.8), (cx - d, cy + d * 0.8)])
+        pygame.draw.line(self.tela, COR["branco"], (cx, cy - d * 0.35), (cx, cy + d * 0.25), e(2))
+        pygame.draw.circle(self.tela, COR["branco"], (cx, int(cy + d * 0.55)), max(1, e(1)))
+
+    @staticmethod
+    def _situacao(a):
+        """O que a lista do painel mostra ao lado de cada agente: o alerta, se houver."""
+        sinal = getattr(a, "sinal", None)
+        nome = MOTIVO.get(sinal, (sinal, None))[0]
+        if getattr(a, "freando", False):
+            verbo = "FREANDO" if a.tipo == "empilhadeira" else "PARANDO"
+            return f"{verbo}: {nome}" if sinal else verbo, COR["alerta"]
+        if sinal:
+            return f"alerta: {nome}", MOTIVO.get(sinal, (None, COR["alerta"]))[1]
+        if getattr(a, "sos", False):
+            return "SOS apertado", COR["alerta"]
+        cor = COR["espera"] if a.estado in ESPERAS else COR["mudo"]
+        return a.estado.replace("indo para ", "indo p/ "), cor
 
     def _painel(self, mundo, t, velocidade, pausado):
         e, topo, lado = self.e, self.topo, self.lado
@@ -212,8 +273,8 @@ class Tela:
             cor = COR["empilhadeira"] if a.tipo == "empilhadeira" else COR[a.funcao]
             pygame.draw.circle(tela, cor, (x0 + e(5), y + e(6)), e(5))
             tela.blit(self.f_peq.render(f"{a.id}  {a.vel:3.1f} m/s", True, COR["tinta"]), (x0 + e(15), y))
-            cor_estado = COR["espera"] if a.estado in ESPERAS else COR["mudo"]
-            tela.blit(self.f_peq.render(a.estado.replace("indo para ", "indo p/ ")[:26], True, cor_estado), (x0 + e(112), y))
+            texto, cor_estado = self._situacao(a)
+            tela.blit(self.f_peq.render(texto[:26], True, cor_estado), (x0 + e(112), y))
             y += e(19)
         y += e(10)
         pygame.draw.line(tela, COR["chao"], (x0, y - e(5)), (self.lm + lado - e(14), y - e(5)), e(1))
@@ -221,13 +282,19 @@ class Tela:
                  ("q", "faixa", "cruzamento"), ("q", "doca", "doca"),
                  ("q", "palete", "prateleira"), ("c", "conferente", "conferente"),
                  ("c", "separador", "separador"), ("c", "manutencao", "manutenção"),
-                 ("c", "empilhadeira", "empilhadeira"), ("a", "espera", "esperando")]
+                 ("c", "empilhadeira", "empilhadeira"), ("a", "espera", "esperando"),
+                 ("a", "alerta", "freando / alerta"), ("t", "alerta", "alerta pisca"),
+                 ("s", "alerta", "botão SOS")]
         for i, (forma, chave, texto) in enumerate(itens):
             cx, cy = x0 + (i % 2) * e(136), y + (i // 2) * e(18)
             if forma == "q":
                 tela.fill(COR[chave], (cx, cy + e(2), e(14), e(10)))
             elif forma == "c":
                 pygame.draw.circle(tela, COR[chave], (cx + e(7), cy + e(7)), e(6))
+            elif forma == "t":
+                self._triangulo(cx + e(7), cy + e(7), COR[chave], tam=7)
+            elif forma == "s":
+                pygame.draw.rect(tela, COR[chave], (cx - e(2), cy + e(1), e(18), e(12)), border_radius=e(6))
             else:
                 pygame.draw.circle(tela, COR[chave], (cx + e(7), cy + e(7)), e(7), e(2))
             tela.blit(self.f_peq.render(texto, True, COR["tinta"]), (cx + e(20), cy))
