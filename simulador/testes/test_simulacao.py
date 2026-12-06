@@ -53,13 +53,14 @@ class TestSimulacao(unittest.TestCase):
         sim = Simulacao(1)
         msgs = []
         sim.radio.entregar = lambda m, t: msgs.extend(m) or list(m)
-        for _ in range(3):
-            sim.passo()
-        self.assertEqual(len(msgs), 3 * len(sim.mundo))
+        sim.passo()
+        self.assertEqual(len(msgs), len(sim.mundo))     # no 1º passo toda tag envia
+        sim.rodar(30)
         for m in msgs:
             self.assertEqual(set(m), CAMPOS_C3)
-        seqs = [m["seq"] for m in msgs if m["id"] == "emp-01"]
-        self.assertEqual(seqs, [0, 1, 2])
+        for ag in sim.mundo:                            # seq de cada tag sem buracos
+            seqs = [m["seq"] for m in msgs if m["id"] == ag.id]
+            self.assertEqual(seqs, list(range(len(seqs))))
 
     def test_esqueleto_continua_rodando(self):
         saida = subprocess.run([sys.executable, os.path.join(PASTA, "cenarios", "esqueleto.py")],

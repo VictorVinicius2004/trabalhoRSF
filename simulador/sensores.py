@@ -11,20 +11,45 @@ Contrato com o sim.py:
 Mensagem C3: {"id", "tipo", "seq", "ts", "x", "y", "vel", "bateria"}
     metros, segundos de simulação, m/s, %; seq contado por tag, começando em 0.
 
-Feito:  3.1 erro de medição (posição e velocidade)
-Falta:  3.2 taxa adaptativa (hoje toda tag envia a cada passo) · 3.3 bateria por mensagem
-        3.4 botão SOS · 3.5 atuadores (hoje os alertas são ignorados)
+Feito:  3.1 erro de medição (posição e velocidade) · 3.2 taxa adaptativa
+Falta:  3.3 bateria por mensagem · 3.4 botão SOS · 3.5 atuadores (hoje os alertas são ignorados)
 """
+import math
+
+
+def em_risco(a, b):
+    """Par que pode colidir: pelo menos um dos dois é empilhadeira (pedestre com pedestre não)."""
+    return "empilhadeira" in (a.tipo, b.tipo)
 
 
 class Sensores:
     def __init__(self, cfg, rnd):
         self._cfg, self._rnd = cfg, rnd
         self._seq = {}                         # id da tag -> próximo seq
+        self._ultimo = {}                      # id da tag -> hora do último envio
+        self.taxa = {}                         # id da tag -> taxa atual (Hz), a tela pode ler
 
     def medir(self, mundo, t):
-        """Uma mensagem C3 por tag que envia neste passo."""
-        return [self._mensagem(a, t) for a in mundo]
+        """As mensagens C3 das tags que enviam neste passo."""
+        msgs = []
+        for a in mundo:
+            taxa = self._taxa(a, mundo)
+            self.taxa[a.id] = taxa
+            # envia se já passou 1/taxa desde o último envio. A taxa é refeita a cada passo, então
+            # quando uma empilhadeira chega perto a tag acelera na hora, sem esperar o envio lento.
+            if t - self._ultimo.get(a.id, -math.inf) >= 1 / taxa - 1e-9:
+                self._ultimo[a.id] = t
+                msgs.append(self._mensagem(a, t))
+        return msgs
+
+    def _taxa(self, a, mundo):
+        """3.2 (RF03): taxa rápida se houver risco a menos de distancia_troca_m, senão lenta.
+        Usa a posição real porque representa a medição de distância que o chip UWB faz sozinho,
+        entre tags, sem passar pela rede. É por isso que o nível 3 pode ler a posição real."""
+        c = self._cfg
+        perto = any(math.hypot(a.x - o.x, a.y - o.y) < c["distancia_troca_m"]
+                    for o in mundo if o is not a and em_risco(a, o))
+        return c["taxa_rapida_hz"] if perto else c["taxa_lenta_hz"]
 
     def _mensagem(self, a, t):
         """3.1: uma tag nunca sabe a posição exata. x e y recebem um erro sorteado da normal

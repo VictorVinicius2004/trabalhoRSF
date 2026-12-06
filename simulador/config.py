@@ -14,6 +14,11 @@ CONFIG = {
 SENSORES = {
     "erro_posicao_m": 0.15,  # Parte 1 decide (UWB fica perto de 0,1 a 0,3 m)
     "erro_vel": 0.1,         # m/s, desvio do erro da velocidade medida (provisório, Parte 1)
+    # coleta adaptativa (RF03): rápido perto de risco, devagar longe. Parte 1 decide.
+    # A taxa rápida não passa de 1/dt (10 Hz), porque a simulação anda de 0,1 em 0,1 s.
+    "taxa_rapida_hz": 10,
+    "taxa_lenta_hz": 1,
+    "distancia_troca_m": 10.0,  # provisório: ~3 s de empilhadeira + pedestre se aproximando
 }
 
 # Nível 4: rede sem fio (radio.py, frente A)
