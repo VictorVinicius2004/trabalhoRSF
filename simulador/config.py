@@ -23,6 +23,9 @@ SENSORES = {
     "taxa_rapida_hz": 10,
     "taxa_lenta_hz": 1,
     "distancia_troca_m": 10.0,  # provisório: ~3 s de empilhadeira + pedestre se aproximando
+    # % de bateria gasto por mensagem (provisório, Parte 1): 1 Hz o turno todo (8 h) gasta ~6%,
+    # 10 Hz o turno todo gasta ~58%. Uma tag sem bateria para de enviar.
+    "consumo_por_msg": 0.0002,
     "tempo_reacao_s": 1.0,   # Parte 4, provisório: pedestre leva 1 s para reagir ao alerta (3.5)
 }
 

@@ -79,7 +79,8 @@ class TestMedir(unittest.TestCase):
         s = sensores()
         m = s.medir([agente(id="emp-01", tipo="empilhadeira", bateria=77.5)], 12.3)[0]
         self.assertEqual(set(m), CAMPOS_C3)
-        self.assertEqual((m["id"], m["tipo"], m["ts"], m["bateria"]), ("emp-01", "empilhadeira", 12.3, 77.5))
+        self.assertEqual((m["id"], m["tipo"], m["ts"]), ("emp-01", "empilhadeira", 12.3))
+        self.assertAlmostEqual(m["bateria"], 77.5 - SENSORES["consumo_por_msg"])
 
     def test_seq_por_tag_comecando_em_0(self):
         s, a, b = sensores(), agente("ped-01"), agente("emp-01", "empilhadeira")
@@ -149,6 +150,47 @@ class TestTaxaAdaptativa(unittest.TestCase):
             taxas[round(sim.t, 1)] = sim.sensores.taxa["ped-01"]
         self.assertEqual(taxas[1.0], self.lenta)
         self.assertEqual(taxas[9.0], self.rapida)
+
+
+class TestBateria(unittest.TestCase):
+    """3.3: cada envio gasta consumo_por_msg da bateria da tag."""
+
+    def test_cada_envio_gasta(self):
+        s, a = sensores(), agente(bateria=50.0)
+        msgs = medir_n(s, a, 10)
+        gasto = SENSORES["consumo_por_msg"]
+        self.assertAlmostEqual(a.bateria, 50.0 - 10 * gasto)
+        self.assertAlmostEqual(msgs[0]["bateria"], 50.0 - gasto)
+        self.assertLess(msgs[-1]["bateria"], msgs[0]["bateria"])
+
+    def test_perto_de_empilhadeira_descarrega_mais_rapido(self):
+        """Pronto quando da 3.3: a tag perto de empilhadeiras (10 Hz) gasta mais que a longe (1 Hz)."""
+        s = Sensores(SENSORES, random.Random(1))
+        perto, longe = agente("ped-01", x=10.0, bateria=90.0), agente("ped-02", x=60.0, bateria=90.0)
+        emp = agente("emp-01", "empilhadeira", x=12.0, bateria=90.0)
+        contar(s, [perto, longe, emp], 60)
+        gasto_perto, gasto_longe = 90.0 - perto.bateria, 90.0 - longe.bateria
+        self.assertAlmostEqual(gasto_perto / gasto_longe, SENSORES["taxa_rapida_hz"] / SENSORES["taxa_lenta_hz"])
+
+    def test_sem_bateria_para_de_enviar(self):
+        s = sensores(consumo_por_msg=1.0)
+        a = agente(bateria=3.0)
+        n = contar(s, [a], 2)
+        self.assertEqual(n["ped-01"], 3)
+        self.assertEqual(a.bateria, 0.0)
+
+    def test_agente_nao_gasta_sozinho(self):
+        """O gasto por tempo saiu do Agente: sem envio, a bateria não muda."""
+        sim = Simulacao(1, {"agentes": [{"id": "ped-01", "tipo": "pedestre", "inicio": "escritorio",
+                                         "tarefas": [], "bateria": 40.0}]})
+        sim.sensores.medir = lambda mundo, t: []
+        sim.rodar(30)
+        self.assertEqual(sim.mundo[0].bateria, 40.0)
+
+    def test_bateria_inicial_no_roteiro(self):
+        sim = Simulacao(1, {"agentes": [{"id": "ped-01", "tipo": "pedestre", "inicio": "escritorio",
+                                         "tarefas": [], "bateria": 15}]})
+        self.assertEqual(sim.mundo[0].bateria, 15.0)
 
 
 class TestNaSimulacao(unittest.TestCase):

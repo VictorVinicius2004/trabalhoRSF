@@ -11,8 +11,8 @@ Contrato com o sim.py:
 Mensagem C3: {"id", "tipo", "seq", "ts", "x", "y", "vel", "bateria"}
     metros, segundos de simulação, m/s, %; seq contado por tag, começando em 0.
 
-Feito:  3.1 erro de medição (posição e velocidade) · 3.2 taxa adaptativa
-Falta:  3.3 bateria por mensagem · 3.4 botão SOS · 3.5 atuadores (hoje os alertas são ignorados)
+Feito:  3.1 erro de medição (posição e velocidade) · 3.2 taxa adaptativa · 3.3 bateria por mensagem
+Falta:  3.4 botão SOS · 3.5 atuadores (hoje os alertas são ignorados)
 """
 import math
 
@@ -33,6 +33,8 @@ class Sensores:
         """As mensagens C3 das tags que enviam neste passo."""
         msgs = []
         for a in mundo:
+            if a.bateria <= 0:                 # 3.3: tag descarregada não envia nada
+                continue
             taxa = self._taxa(a, mundo)
             self.taxa[a.id] = taxa
             # envia se já passou 1/taxa desde o último envio. A taxa é refeita a cada passo, então
@@ -57,6 +59,8 @@ class Sensores:
         e_pos, e_vel, g = self._cfg["erro_posicao_m"], self._cfg["erro_vel"], self._rnd.gauss
         seq = self._seq.get(a.id, 0)
         self._seq[a.id] = seq + 1
+        # 3.3: cada envio gasta bateria; a mensagem leva a carga que sobrou, e o nó decide o que é "baixa"
+        a.bateria = max(0.0, a.bateria - self._cfg["consumo_por_msg"])
         return {
             "id": a.id,
             "tipo": a.tipo,

@@ -56,7 +56,7 @@ class Agente:
         self.id, self.tipo, self.funcao = id, tipo, funcao
         self.x, self.y = x, y                  # posição REAL (só o simulador sabe)
         self.vel, self.dx, self.dy = 0.0, 1.0, 0.0
-        self.bateria = rnd.uniform(70, 100)    # %
+        self.bateria = rnd.uniform(70, 100)    # % da tag; quem gasta é o nível 3, a cada envio
         self.estado, self.rota, self.destino = "parado", [], None
         self._planta, self._mundo, self._cfg, self._atentos = planta, mundo, cfg, atentos
         self._tarefas, self._rnd = tarefas, rnd
@@ -79,7 +79,6 @@ class Agente:
         self._freando = ligado
 
     def passo(self, dt):
-        self.bateria = max(0.0, self.bateria - 0.0005 * dt)
         if self._pausa > 0:                    # trabalhando num posto
             self._pausa -= dt
             if self._pausa <= 0:
@@ -299,7 +298,8 @@ def criar_agentes_roteiro(planta, roteiro, cfg, semente):
          "parte_em_s": 0.0, "atentos": False}
     Opcionais: "funcao" (pedestre; padrão "separador"), "parte_em_s" (padrão 0),
     "atentos" (padrão o de config.AGENTES), "vel_max" (padrão o do tipo em config.AGENTES),
-    "espera_s" (tempo em cada tarefa sem tempo próprio; padrão 10).
+    "espera_s" (tempo em cada tarefa sem tempo próprio; padrão 10),
+    "bateria" (% inicial da tag; padrão sorteado entre 70 e 100).
     "inicio" e cada tarefa são nomes de lugar do mapa; uma tarefa também pode ser (lugar, segundos).
     """
     rnd = random.Random(semente)
@@ -313,4 +313,6 @@ def criar_agentes_roteiro(planta, roteiro, cfg, semente):
         mundo.append(Agente(a["id"], a["tipo"], planta, mundo, x, y, c, a.get("atentos", cfg["atentos"]),
                             tarefas_roteiro(a["tarefas"], a.get("espera_s", 10.0)), rnd, funcao,
                             exato=True, parte_em_s=a.get("parte_em_s", 0.0)))
+        if "bateria" in a:
+            mundo[-1].bateria = float(a["bateria"])
     return mundo
