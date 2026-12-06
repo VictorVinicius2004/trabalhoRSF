@@ -5,6 +5,7 @@ controla o tempo e se desenha. Por isso a janela e o sim.py sem janela chegam ao
 com a mesma semente.
 
 Rodar:      uv run simulador_2d.py
+Roteiro:    uv run simulador_2d.py --cenario cruzamento_cego      (roteiro fixo de cenarios/)
 Teclas:     espaço pausa · 1, 2, 4, 8 velocidade · C mostra/esconde as rotas · ESC sai
 Gravar:     uv run simulador_2d.py --segundos 120 --gravar quadros   (salva 1 imagem a cada 0,5 s)
 """
@@ -17,6 +18,7 @@ from config import CONFIG
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--semente", type=int, default=CONFIG["semente"])
+    ap.add_argument("--cenario", help="roteiro fixo de cenarios/, ex. cruzamento_cego")
     ap.add_argument("--velocidade", type=float, default=1.0)
     ap.add_argument("--segundos", type=float, default=0, help="para depois de N segundos simulados (0 = não para)")
     ap.add_argument("--gravar", metavar="PASTA", help="salva um quadro PNG a cada 0,5 s simulado, sem abrir janela")
@@ -26,10 +28,10 @@ def main():
         os.makedirs(a.gravar, exist_ok=True)
 
     import pygame                      # depois de escolher o modo de vídeo
-    from sim import Simulacao
+    from sim import Simulacao, carregar_cenario
     from tela import Tela
 
-    sim = Simulacao(a.semente)
+    sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None)
     tela = Tela(sim.planta)
     relogio = pygame.time.Clock()
     acumulado, pausado, vel = 0.0, False, a.velocidade

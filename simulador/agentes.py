@@ -40,8 +40,19 @@ def tarefas_pedestre(planta, rnd, cfg, funcao):
         yield postos, rnd.uniform(*cfg["pausa_s"]), "trabalhando"
 
 
+def tarefas_roteiro(tarefas, espera_padrao):
+    """Tarefas fixas de um roteiro, na ordem. Cada uma é um lugar ("estoque_06") ou um par
+    (lugar, segundos de trabalho lá). Acabada a lista, o agente para onde está."""
+    for t in tarefas:
+        lugar, espera = (t, espera_padrao) if isinstance(t, str) else t
+        yield [lugar], espera, "trabalhando"
+
+
 class Agente:
-    def __init__(self, id, tipo, planta, mundo, x, y, cfg, atentos, tarefas, rnd, funcao=None):
+    def __init__(self, id, tipo, planta, mundo, x, y, cfg, atentos, tarefas, rnd, funcao=None,
+                 exato=False, parte_em_s=None):
+        """exato: vai ao ponto exato do lugar (sem espalhar em volta), como nos roteiros.
+        parte_em_s: hora da primeira partida; sem ela, cada um começa num momento sorteado."""
         self.id, self.tipo, self.funcao = id, tipo, funcao
         self.x, self.y = x, y                  # posição REAL (só o simulador sabe)
         self.vel, self.dx, self.dy = 0.0, 1.0, 0.0
@@ -52,6 +63,9 @@ class Agente:
         var = cfg.get("variacao", 0)
         self._vmax = cfg["vel_max"] * rnd.uniform(1 - var, 1 + var)
         self._pausa = rnd.uniform(0, 3)        # começam em momentos diferentes
+        if parte_em_s is not None:
+            self._pausa = parte_em_s
+        self._exato = exato
         self._atividade = "parado"
         self._indo = "parado"
         self._duracao = 0.0
@@ -121,13 +135,18 @@ class Agente:
                    for i in range(n + 1))
 
     def _proxima_tarefa(self):
-        possiveis, duracao, atividade = next(self._tarefas)
+        try:
+            possiveis, duracao, atividade = next(self._tarefas)
+        except StopIteration:                  # roteiro acabou: fica parado onde está
+            self.rota, self.vel = [], 0.0
+            self._pausa, self.estado = math.inf, "fim do roteiro"
+            return
         ocupados = {o.destino for o in self._mundo if o is not self and o.tipo == self.tipo}
         livres = [p for p in possiveis if p not in ocupados and p != self.destino] or possiveis
         destino = self._rnd.choice(livres)
         self.destino = destino
         lx, ly = self._planta.lugar(destino)
-        for _ in range(10):                    # não param todos exatamente no mesmo ponto
+        for _ in range(0 if self._exato else 10):   # não param todos exatamente no mesmo ponto
             px, py = lx + self._rnd.uniform(-0.6, 0.6), ly + self._rnd.uniform(-0.6, 0.6)
             if self._planta.livre(px, py, self.tipo):
                 lx, ly = px, py
@@ -265,4 +284,33 @@ def criar_agentes(planta, cfg, semente):
         x, y = planta.lugar(rnd.choice(planta.lugares(FUNCOES[funcao][-1])))
         mundo.append(Agente(f"ped-{i+1:02d}", "pedestre", planta, mundo, x, y, c, cfg["atentos"],
                             tarefas, rnd, funcao))
+    return mundo
+
+
+def criar_agentes_roteiro(planta, roteiro, cfg, semente):
+    """Cria só os agentes de um roteiro (cenarios/), cada um com tarefas fixas.
+
+    O movimento não depende da semente: sem variação de velocidade, sem partida sorteada e sem
+    espalhar o destino. Assim a situação do teste é a mesma em todas as sementes, e só os níveis
+    de cima (erro de medição, perda de pacote) mudam de uma execução para outra.
+
+    Cada agente do roteiro:
+        {"id": "emp-01", "tipo": "empilhadeira", "inicio": "doca_2", "tarefas": ["estoque_06"],
+         "parte_em_s": 0.0, "atentos": False}
+    Opcionais: "funcao" (pedestre; padrão "separador"), "parte_em_s" (padrão 0),
+    "atentos" (padrão o de config.AGENTES), "vel_max" (padrão o do tipo em config.AGENTES),
+    "espera_s" (tempo em cada tarefa sem tempo próprio; padrão 10).
+    "inicio" e cada tarefa são nomes de lugar do mapa; uma tarefa também pode ser (lugar, segundos).
+    """
+    rnd = random.Random(semente)
+    mundo = []
+    for a in roteiro["agentes"]:
+        c = dict(cfg[a["tipo"]], variacao=0)
+        if "vel_max" in a:
+            c["vel_max"] = a["vel_max"]
+        x, y = planta.lugar(a["inicio"])
+        funcao = a.get("funcao", "separador") if a["tipo"] == "pedestre" else None
+        mundo.append(Agente(a["id"], a["tipo"], planta, mundo, x, y, c, a.get("atentos", cfg["atentos"]),
+                            tarefas_roteiro(a["tarefas"], a.get("espera_s", 10.0)), rnd, funcao,
+                            exato=True, parte_em_s=a.get("parte_em_s", 0.0)))
     return mundo
