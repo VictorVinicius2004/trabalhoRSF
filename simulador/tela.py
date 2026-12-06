@@ -41,6 +41,7 @@ class Tela:
         self.f_med = pygame.font.Font(None, self.e(21))
         self.f_gde = pygame.font.Font(None, self.e(26))
         self.mostrar_rotas = True
+        self.selecionado = None            # id do agente escolhido com o mouse (tecla S: SOS)
         self._fundo = self._desenha_planta()
 
     @staticmethod
@@ -63,6 +64,18 @@ class Tela:
 
     def px(self, x, y):
         return int(x * self.px_m), int(y * self.px_m) + self.topo
+
+    def metros(self, px, py):
+        """O contrário de px(): de um ponto da janela para metros no galpão."""
+        return px / self.px_m, (py - self.topo) / self.px_m
+
+    def escolhe(self, mundo, px, py, tipo="pedestre", raio_m=1.5):
+        """Seleciona o agente desse tipo mais perto do clique (ou ninguém, se clicou longe)."""
+        x, y = self.metros(px, py)
+        perto = [(math.hypot(a.x - x, a.y - y), a.id) for a in mundo if a.tipo == tipo]
+        d, id = min(perto, default=(math.inf, None))
+        self.selecionado = id if d <= raio_m else None
+        return self.selecionado
 
     # ---------- planta (desenhada uma vez só) ----------
     def _desenha_planta(self):
@@ -174,6 +187,12 @@ class Tela:
     def _pedestre(self, a):
         e = self.e
         cx, cy = self.px(a.x, a.y)
+        if a.id == self.selecionado:        # anel tracejado em volta do escolhido com o mouse
+            for k in range(0, 360, 30):
+                ang = math.radians(k)
+                p0 = (cx + e(16) * math.cos(ang), cy + e(16) * math.sin(ang))
+                p1 = (cx + e(16) * math.cos(ang + 0.3), cy + e(16) * math.sin(ang + 0.3))
+                pygame.draw.line(self.tela, COR["tinta"], p0, p1, e(2))
         if a.estado in ESPERAS:
             pygame.draw.circle(self.tela, COR["espera"], (cx, cy), e(12), e(2))
         pygame.draw.circle(self.tela, COR[a.funcao], (cx, cy), e(7))
@@ -212,5 +231,6 @@ class Tela:
             else:
                 pygame.draw.circle(tela, COR[chave], (cx + e(7), cy + e(7)), e(7), e(2))
             tela.blit(self.f_peq.render(texto, True, COR["tinta"]), (cx + e(20), cy))
+        tela.blit(self.f_peq.render("clique: escolhe pedestre   S: SOS", True, COR["mudo"]), (x0, self.am + topo - e(56)))
         tela.blit(self.f_peq.render("espaço: pausa   1 2 4 8: velocidade", True, COR["mudo"]), (x0, self.am + topo - e(38)))
         tela.blit(self.f_peq.render("C: mostra/esconde rotas   ESC: sai", True, COR["mudo"]), (x0, self.am + topo - e(20)))

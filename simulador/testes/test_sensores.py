@@ -193,6 +193,60 @@ class TestBateria(unittest.TestCase):
         self.assertEqual(sim.mundo[0].bateria, 15.0)
 
 
+class TestSOS(unittest.TestCase):
+    """3.4: o SOS sai na hora, fora da taxa, com o campo extra "sos": True."""
+
+    def test_sai_na_hora_fora_da_taxa(self):
+        s, a = Sensores(SENSORES, random.Random(1)), agente()
+        s.medir([a], 0.0)                         # envio lento: o próximo seria só em 1,0 s
+        self.assertEqual(s.medir([a], 0.1), [])
+        s.apertar_sos("ped-01")
+        msgs = s.medir([a], 0.2)
+        self.assertEqual(len(msgs), 1)
+        self.assertTrue(msgs[0]["sos"])
+        self.assertEqual(set(msgs[0]), CAMPOS_C3 | {"sos"})
+        self.assertTrue(a.sos)
+
+    def test_so_a_mensagem_seguinte_leva_sos(self):
+        s, a = sensores(), agente()
+        s.apertar_sos("ped-01")
+        primeira, segunda = medir_n(s, a, 2)
+        self.assertTrue(primeira["sos"])
+        self.assertNotIn("sos", segunda)
+        self.assertEqual(segunda["seq"], primeira["seq"] + 1)
+
+    def test_tag_sem_bateria_nao_envia_sos(self):
+        s, a = sensores(), agente(bateria=0.0)
+        s.apertar_sos("ped-01")
+        self.assertEqual(s.medir([a], 0), [])
+
+    def test_sos_do_ped03_chega_ao_no_c(self):
+        """Pronto quando da 3.4 (o que a tecla S faz com o ped-03 selecionado)."""
+        sim = Simulacao(1)
+        no_c = next(n for n in sim.nos if n.area == "C")
+        recebidas = []
+        no_c.processar = lambda msgs, t: (recebidas.extend(msgs), ([], []))[1]
+        sim.rodar(5)
+        sim.sensores.apertar_sos("ped-03")
+        sim.passo()
+        sos = [m for m in recebidas if m.get("sos")]
+        self.assertEqual([m["id"] for m in sos], ["ped-03"])
+        self.assertAlmostEqual(sos[0]["ts"], 5.0)
+
+    def test_evento_sos_do_roteiro(self):
+        roteiro = {"agentes": [{"id": "ped-03", "tipo": "pedestre", "funcao": "manutencao",
+                                "inicio": "tanque", "tarefas": []}],
+                   "eventos": [(3.0, "sos", "ped-03")]}
+        sim = Simulacao(1, roteiro)
+        enviadas = []
+        sim.radio.entregar = lambda m, t: enviadas.extend(m) or list(m)
+        sim.rodar(6)
+        sos = [m for m in enviadas if m.get("sos")]
+        self.assertEqual(len(sos), 1)
+        self.assertAlmostEqual(sos[0]["ts"], 3.0)
+        self.assertTrue(sim.mundo[0].sos)
+
+
 class TestNaSimulacao(unittest.TestCase):
     def test_mesma_semente_mesmas_medidas(self):
         roteiro = carregar_cenario("cruzamento_cego")

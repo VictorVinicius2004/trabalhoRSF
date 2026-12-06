@@ -7,6 +7,7 @@ com a mesma semente.
 Rodar:      uv run simulador_2d.py
 Roteiro:    uv run simulador_2d.py --cenario cruzamento_cego      (roteiro fixo de cenarios/)
 Teclas:     espaço pausa · 1, 2, 4, 8 velocidade · C mostra/esconde as rotas · ESC sai
+            clique escolhe um pedestre · S aperta o SOS dele
 Gravar:     uv run simulador_2d.py --segundos 120 --gravar quadros   (salva 1 imagem a cada 0,5 s)
 """
 import argparse
@@ -41,8 +42,12 @@ def main():
             if ev.type == pygame.QUIT or (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE):
                 pygame.quit()
                 return
+            if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+                tela.escolhe(sim.mundo, *ev.pos)
             if ev.type == pygame.KEYDOWN:
-                if ev.key == pygame.K_SPACE:
+                if ev.key == pygame.K_s and tela.selecionado:
+                    sim.sensores.apertar_sos(tela.selecionado)
+                elif ev.key == pygame.K_SPACE:
                     pausado = not pausado
                 elif ev.key == pygame.K_c:
                     tela.mostrar_rotas = not tela.mostrar_rotas

@@ -59,8 +59,17 @@ class Simulacao:
     def _sorteio(self, nivel):
         return random.Random(f"{self.semente}/{nivel}")
 
+    def _eventos(self):
+        """Eventos do roteiro com hora marcada que já chegaram, ex. (30.0, "sos", "ped-03")."""
+        while self.eventos_roteiro and self.eventos_roteiro[0][0] <= self.t + 1e-9:
+            _, tipo, alvo = self.eventos_roteiro.pop(0)
+            if tipo == "sos":
+                self.sensores.apertar_sos(alvo)
+            # "corta" e "religa" ficam para a 4.5
+
     def passo(self):
         dt, t = self.dt, self.t
+        self._eventos()
         for ag in self.mundo:
             ag.passo(dt)
         msgs = self.sensores.medir(self.mundo, t)

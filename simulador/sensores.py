@@ -7,12 +7,15 @@ Contrato com o sim.py:
     Sensores(cfg, rnd)
     sensores.medir(mundo, t)      -> lista de mensagens C3 enviadas neste passo
     sensores.atuar(mundo, alertas) -> aplica os alertas C4 aos agentes
+    sensores.apertar_sos(id)      -> botão SOS da tag (tecla S na janela ou evento "sos" do roteiro)
 
 Mensagem C3: {"id", "tipo", "seq", "ts", "x", "y", "vel", "bateria"}
     metros, segundos de simulação, m/s, %; seq contado por tag, começando em 0.
+    Campo extra (3.4): "sos": True na mensagem que sai logo depois do botão SOS.
 
 Feito:  3.1 erro de medição (posição e velocidade) · 3.2 taxa adaptativa · 3.3 bateria por mensagem
-Falta:  3.4 botão SOS · 3.5 atuadores (hoje os alertas são ignorados)
+        3.4 botão SOS
+Falta:  3.5 atuadores (hoje os alertas são ignorados)
 """
 import math
 
@@ -28,6 +31,12 @@ class Sensores:
         self._seq = {}                         # id da tag -> próximo seq
         self._ultimo = {}                      # id da tag -> hora do último envio
         self.taxa = {}                         # id da tag -> taxa atual (Hz), a tela pode ler
+        self._sos = set()                      # tags com SOS apertado, esperando o próximo passo
+
+    def apertar_sos(self, id):
+        """3.4: a próxima mensagem da tag sai na hora, fora da taxa, com "sos": True.
+        A tag fica em SOS (agente.sos) até chegar um alerta C4 de sos desligado (3.5)."""
+        self._sos.add(id)
 
     def medir(self, mundo, t):
         """As mensagens C3 das tags que enviam neste passo."""
@@ -37,9 +46,14 @@ class Sensores:
                 continue
             taxa = self._taxa(a, mundo)
             self.taxa[a.id] = taxa
+            if a.id in self._sos:              # 3.4: SOS sai na hora, sem esperar a taxa
+                self._sos.discard(a.id)
+                a.sos = True
+                self._ultimo[a.id] = t
+                msgs.append({**self._mensagem(a, t), "sos": True})
             # envia se já passou 1/taxa desde o último envio. A taxa é refeita a cada passo, então
             # quando uma empilhadeira chega perto a tag acelera na hora, sem esperar o envio lento.
-            if t - self._ultimo.get(a.id, -math.inf) >= 1 / taxa - 1e-9:
+            elif t - self._ultimo.get(a.id, -math.inf) >= 1 / taxa - 1e-9:
                 self._ultimo[a.id] = t
                 msgs.append(self._mensagem(a, t))
         return msgs
