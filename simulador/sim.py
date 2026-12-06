@@ -1,83 +1,101 @@
-# sim.py: um passo = mundo anda -> tag mede -> rádio -> decide -> avisa
-import math, random
-from config import CONFIG as C
+"""O maestro: monta todos os níveis e roda o laço, um passo de 0,1 s por vez.
 
-random.seed(C["semente"])
+Só este arquivo conhece todos os níveis. Um nível nunca chama outro: o sim.py entrega a saída
+de um como entrada do próximo, sempre pelo contrato. A janela (simulador_2d.py) e os testes usam
+esta mesma classe, então a janela mostra exatamente o que os testes medem.
 
-class Agente:
-    def __init__(self, id, tipo, x, y, dx, dy, vel):
-        self.id, self.tipo = id, tipo
-        self.x, self.y = x, y              # posição REAL (só o simulador sabe)
-        self.dx, self.dy = dx, dy          # direção do movimento
-        self.vel = self.vel_normal = vel   # m/s
+Um passo, na ordem (entre parênteses, o nível):
+    agentes andam (2)           agente.passo(dt)
+    tags medem (3)              sensores.medir(mundo, t)          -> mensagens C3
+    rádio entrega (4)           radio.entregar(msgs, t)           -> mensagens que chegaram
+    decisores decidem (5)       colisao.decidir / no.processar    -> alertas C4 e eventos C5
+    servidor grava (6)          servidor.gravar(evento)
+    atuadores agem (3)          sensores.atuar(mundo, alertas)
+    métricas observam (8)       metricas.observar(...)
 
-    def mover(self, dt):                                   # 1. mundo anda
-        self.x += self.dx * self.vel * dt
-        self.y += self.dy * self.vel * dt
+Rodar sem janela:
+    uv run sim.py --semente 3 --segundos 60
+"""
+import argparse
+import hashlib
+import random
 
-    def medir(self, t):                                    # 2. tag mede, com erro
-        e = C["erro_posicao_m"]
-        return {"id": self.id, "tipo": self.tipo, "ts": t,
-                "x": self.x + random.gauss(0, e),
-                "y": self.y + random.gauss(0, e)}
+from agentes import criar_agentes
+from borda import NoBorda
+from colisao import Colisao
+from config import AGENTES, BORDA, COLISAO, CONFIG, RADIO, SENSORES, SERVIDOR
+from metricas import Metricas
+from planta import Planta
+from radio import Radio
+from sensores import Sensores
+from servidor import Servidor
 
-def radio(msg):                                            # 3. rádio entrega ou perde
-    return None if random.random() < C["perda_pacote"] else msg
 
-class Decisor:                                             # 4. decide
-    # no projeto real: chip da empilhadeira (colisão, P2P) ou nó de borda (zonas)
-    def __init__(self):
-        self.hist = {}                     # id -> mensagens da janela
+class Simulacao:
+    def __init__(self, semente=CONFIG["semente"], criar=None):
+        """criar: função (planta, semente) -> lista de agentes. Sem ela, usa as tarefas
+        sorteadas de config.AGENTES. Os roteiros fixos dos testes (0.3) entram por aqui."""
+        self.semente = semente
+        self.dt = CONFIG["dt"]
+        self.t, self.passos = 0.0, 0
+        self.planta = Planta()
+        if criar is None:
+            self.mundo = criar_agentes(self.planta, AGENTES, semente)
+        else:
+            self.mundo = criar(self.planta, semente)
+        # cada nível tem o próprio sorteio: mexer no rádio não muda o caminho das pessoas
+        self.sensores = Sensores(SENSORES, self._sorteio("sensores"))
+        self.radio = Radio(self.planta, RADIO, self._sorteio("radio"))
+        self.colisao = Colisao(COLISAO)
+        self.nos = [NoBorda(n, self.planta, BORDA) for n in self.planta.nos()]
+        self.servidor = Servidor(SERVIDOR)
+        self.metricas = Metricas()
+        self.alertas = []                      # alertas do último passo (a tela pode ler)
 
-    def receber(self, m):
-        h = self.hist.setdefault(m["id"], [])
-        h.append(m)
-        while m["ts"] - h[0]["ts"] > C["janela_vel_s"]:
-            h.pop(0)
+    def _sorteio(self, nivel):
+        return random.Random(f"{self.semente}/{nivel}")
 
-    def estado(self, id):                  # última posição + velocidade estimada
-        h = self.hist[id]
-        a, b = h[0], h[-1]
-        dt = b["ts"] - a["ts"]
-        if dt < 0.5:
-            return b["x"], b["y"], 0.0, 0.0
-        return b["x"], b["y"], (b["x"] - a["x"]) / dt, (b["y"] - a["y"]) / dt
+    def passo(self):
+        dt, t = self.dt, self.t
+        for ag in self.mundo:
+            ag.passo(dt)
+        msgs = self.sensores.medir(self.mundo, t)
+        chegaram = self.radio.entregar(msgs, t)
+        alertas = self.colisao.decidir(chegaram, t)
+        for no in self.nos:
+            a, eventos = no.processar(chegaram, t)
+            alertas += a
+            for ev in eventos:
+                self.servidor.gravar(ev)
+        self.sensores.atuar(self.mundo, alertas)
+        self.alertas = alertas
+        self.metricas.observar(self, msgs, chegaram, alertas)
+        self.passos += 1
+        self.t = self.passos * dt
 
-    def risco(self, id_a, id_b):           # olha o futuro, um passo por vez
-        ax, ay, avx, avy = self.estado(id_a)
-        bx, by, bvx, bvy = self.estado(id_b)
-        passos = round(C["horizonte_s"] / C["dt"])
-        menor = min(math.hypot((ax + avx*s) - (bx + bvx*s),
-                               (ay + avy*s) - (by + bvy*s))
-                    for s in (k * C["dt"] for k in range(passos + 1)))
-        return menor < C["raio_critico_m"]
+    def rodar(self, segundos):
+        while self.t < segundos - 1e-9:
+            self.passo()
 
-# cenário do teste 1: cruzamento
-emp = Agente("emp-01", "empilhadeira", 2, 10, 1, 0, 2.5)
-ped = Agente("ped-01", "pedestre", 18, 2.3, 0, 1, 1.2)
-dec, t, alerta, sem_risco, menor_real = Decisor(), 0.0, False, 0, math.inf
+    def assinatura(self):
+        """Resumo curto do estado de todos os agentes. Mesma semente e mesmo tempo dão a mesma
+        assinatura, com ou sem janela."""
+        s = ";".join(f"{a.id}:{a.x:.6f},{a.y:.6f},{a.vel:.6f},{a.estado}" for a in self.mundo)
+        return hashlib.sha1(s.encode()).hexdigest()[:12]
 
-while t < 16:
-    for ag in (emp, ped):
-        ag.mover(C["dt"])
-        msg = radio(ag.medir(t))
-        if msg:
-            dec.receber(msg)
-    if "emp-01" in dec.hist and "ped-01" in dec.hist:
-        if dec.risco("emp-01", "ped-01"):                  # 5. avisa
-            if not alerta:
-                print(f"{t:5.1f} s  ALERTA: empilhadeira freia")
-            alerta, sem_risco = True, 0
-        elif alerta:
-            sem_risco += 1                                 # passos seguidos sem risco
-            if sem_risco >= round(C["segura_alerta_s"] / C["dt"]):
-                print(f"{t:5.1f} s  fim do alerta")
-                alerta = False
-    if alerta:
-        emp.vel = max(0.0, emp.vel - 2.0 * C["dt"])
-    else:
-        emp.vel = min(emp.vel_normal, emp.vel + 1.0 * C["dt"])
-    menor_real = min(menor_real, math.hypot(emp.x - ped.x, emp.y - ped.y))
-    t += C["dt"]
 
-print(f"menor distância real: {menor_real:.2f} m")
+def main():
+    ap = argparse.ArgumentParser(description="Roda a simulação sem janela.")
+    ap.add_argument("--semente", type=int, default=CONFIG["semente"])
+    ap.add_argument("--segundos", type=float, default=60)
+    a = ap.parse_args()
+    sim = Simulacao(a.semente)
+    sim.rodar(a.segundos)
+    print(f"semente {a.semente} · {sim.t:.1f} s · {sim.passos} passos · assinatura {sim.assinatura()}")
+    for ag in sim.mundo:
+        print(f"  {ag.id}  ({ag.x:5.1f}, {ag.y:5.1f})  {ag.vel:3.1f} m/s  {ag.estado}")
+    print("  métricas:", sim.metricas.linha())
+
+
+if __name__ == "__main__":
+    main()

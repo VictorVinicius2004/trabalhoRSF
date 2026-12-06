@@ -1,4 +1,8 @@
-"""Níveis 1 e 2 funcionando: a planta desenhada no Tiled e as pessoas e empilhadeiras trabalhando.
+"""Janela do simulador: desenha uma Simulacao (sim.py) rodando.
+
+A janela não tem lógica própria. Quem anda, mede, transmite e decide é a Simulacao; aqui só se
+controla o tempo e se desenha. Por isso a janela e o sim.py sem janela chegam ao mesmo estado
+com a mesma semente.
 
 Rodar:      uv run simulador_2d.py
 Teclas:     espaço pausa · 1, 2, 4, 8 velocidade · C mostra/esconde as rotas · ESC sai
@@ -7,9 +11,7 @@ Gravar:     uv run simulador_2d.py --segundos 120 --gravar quadros   (salva 1 im
 import argparse
 import os
 
-from config import AGENTES, CONFIG
-
-DT = CONFIG["dt"]
+from config import CONFIG
 
 
 def main():
@@ -24,15 +26,13 @@ def main():
         os.makedirs(a.gravar, exist_ok=True)
 
     import pygame                      # depois de escolher o modo de vídeo
-    from planta import Planta
-    from agentes import criar_agentes
+    from sim import Simulacao
     from tela import Tela
 
-    planta = Planta()                  # nível 1
-    mundo = criar_agentes(planta, AGENTES, a.semente)   # nível 2
-    tela = Tela(planta)
+    sim = Simulacao(a.semente)
+    tela = Tela(sim.planta)
     relogio = pygame.time.Clock()
-    t, passos, acumulado, pausado, vel = 0.0, 0, 0.0, False, a.velocidade
+    acumulado, pausado, vel = 0.0, False, a.velocidade
 
     while True:
         for ev in pygame.event.get():
@@ -47,25 +47,25 @@ def main():
                 elif ev.unicode in "1248" and ev.unicode:
                     vel = float(ev.unicode)
 
-        # o laço do simulador: o sim.py chama cada nível na ordem, um passo de 0,1 s por vez
+        # quantos passos de 0,1 s cabem no tempo que passou (ou 0,5 s por quadro ao gravar)
         if a.gravar:
-            n = round(0.5 / DT)
+            n = round(0.5 / sim.dt)
         else:
             acumulado += relogio.tick(60) / 1000 * vel * (not pausado)
-            n = int(acumulado / DT)
-            acumulado -= n * DT
+            n = int(acumulado / sim.dt)
+            acumulado -= n * sim.dt
+        if a.segundos:
+            n = min(n, round(a.segundos / sim.dt) - sim.passos)
         for _ in range(n):
-            for ag in mundo:
-                ag.passo(DT)
-            t += DT
-            passos += 1
+            sim.passo()
 
-        tela.desenha(mundo, t, vel, pausado)
+        tela.desenha(sim.mundo, sim.t, vel, pausado)
         if a.gravar:
-            pygame.image.save(tela.tela, os.path.join(a.gravar, f"q{passos:06d}.png"))
+            pygame.image.save(tela.tela, os.path.join(a.gravar, f"q{sim.passos:06d}.png"))
         else:
             pygame.display.flip()
-        if a.segundos and t >= a.segundos - 1e-9:
+        if a.segundos and sim.t >= a.segundos - 1e-9:
+            print(f"semente {a.semente} · {sim.t:.1f} s · assinatura {sim.assinatura()}")
             pygame.quit()
             return
 

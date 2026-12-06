@@ -1,13 +1,38 @@
+"""Todos os números que outra parte do grupo vai decidir ficam aqui, um bloco por nível.
+
+Cada nível recebe só o seu bloco (ex.: Radio(RADIO)), nunca o arquivo inteiro.
+Quando uma parte confirmar um valor, troca-se o número aqui e o código não muda.
+"""
+
+# Simulação (só o sim.py lê este bloco)
 CONFIG = {
     "dt": 0.1,               # duração de 1 passo (s): 10 passos por segundo
     "semente": 42,           # mesma semente = mesmo sorteio = mesmo resultado
+}
+
+# Nível 3: sensores e atuadores (sensores.py, frente A)
+SENSORES = {
     "erro_posicao_m": 0.15,  # Parte 1 decide (UWB fica perto de 0,1 a 0,3 m)
+}
+
+# Nível 4: rede sem fio (radio.py, frente A)
+RADIO = {
     "perda_pacote": 0.05,    # Parte 1 decide (5% dos pacotes somem)
+}
+
+# Nível 5: decisor de colisão P2P (colisao.py, frente B)
+COLISAO = {
     "raio_critico_m": 1.5,   # Parte 3 decide (provisório)
     "horizonte_s": 3.0,      # Parte 3 decide (provisório)
     "janela_vel_s": 2.0,     # velocidade = quanto andou nos últimos 2 s
     "segura_alerta_s": 1.0,  # Parte 3 decide: alerta fica ligado pelo menos 1 s
 }
+
+# Nível 5: nós de borda (borda.py, frente B)
+BORDA = {}
+
+# Nível 6: servidor e banco (servidor.py, frente B)
+SERVIDOR = {}
 
 # Nível 2: pessoas e empilhadeiras (só agentes.py lê este bloco)
 AGENTES = {
