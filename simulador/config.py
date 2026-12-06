@@ -2,6 +2,10 @@
 
 Cada nível recebe só o seu bloco (ex.: Radio(RADIO)), nunca o arquivo inteiro.
 Quando uma parte confirmar um valor, troca-se o número aqui e o código não muda.
+
+Valores marcados "Parte 4, provisório": a dupla decidiu enquanto a Parte 3 não responde.
+A justificativa de cada um está no plano, em "Sugestões da Parte 4 para a Parte 3".
+Se a Parte 3 decidir diferente, troca-se aqui.
 """
 
 # Simulação (só o sim.py lê este bloco)
@@ -19,6 +23,7 @@ SENSORES = {
     "taxa_rapida_hz": 10,
     "taxa_lenta_hz": 1,
     "distancia_troca_m": 10.0,  # provisório: ~3 s de empilhadeira + pedestre se aproximando
+    "tempo_reacao_s": 1.0,   # Parte 4, provisório: pedestre leva 1 s para reagir ao alerta (3.5)
 }
 
 # Nível 4: rede sem fio (radio.py, frente A)
@@ -28,17 +33,27 @@ RADIO = {
 
 # Nível 5: decisor de colisão P2P (colisao.py, frente B)
 COLISAO = {
-    "raio_critico_m": 1.5,   # Parte 3 decide (provisório)
-    "horizonte_s": 3.0,      # Parte 3 decide (provisório)
+    "raio_critico_m": 2.0,   # Parte 4, provisório: acima da colisão (1,5 m) e abaixo da rota paralela (2,5-3 m)
+    "horizonte_s": 3.0,      # Parte 4, provisório: frear de 2,5 m/s leva 1,25 s
     "janela_vel_s": 2.0,     # velocidade = quanto andou nos últimos 2 s
-    "segura_alerta_s": 1.0,  # Parte 3 decide: alerta fica ligado pelo menos 1 s
+    "segura_alerta_s": 1.0,  # Parte 4, provisório: alerta fica ligado pelo menos 1 s
 }
 
 # Nível 5: nós de borda (borda.py, frente B)
-BORDA = {}
+BORDA = {
+    "timeout_tag_s": 3.0,          # Parte 4, provisório: 3 envios lentos perdidos = tag sem sinal
+    "tempo_max_confinado_s": 120,  # Parte 4, provisório: só para a demonstração (NR-33: vem da permissão de entrada)
+    "lotacao_max": 2,              # Parte 4, provisório: pessoas no espaço confinado
+    "limite_bateria": 20.0,        # Parte 4, provisório: % abaixo do qual gera bateria_baixa
+}
 
 # Nível 6: servidor e banco (servidor.py, frente B)
 SERVIDOR = {}
+
+# Nível 8: métricas (metricas.py, frente B; a 8.1 passa este bloco para Metricas)
+METRICAS = {
+    "dist_colisao_m": 1.5,   # Parte 4, provisório: centro a centro; garfo (1,3 m) + pedestre (0,35 m)
+}
 
 # Nível 2: pessoas e empilhadeiras (só agentes.py lê este bloco)
 AGENTES = {
@@ -51,7 +66,7 @@ AGENTES = {
     "pedestres": ["conferente", "separador", "manutencao", "separador",
                   "conferente", "separador", "separador", "separador"],
     "empilhadeira": {
-        "vel_max": 2.5,         # m/s (9 km/h); o limite real é regra da empresa, a Parte 3 confirma
+        "vel_max": 2.5,         # m/s (9 km/h); Parte 4, provisório: mantido até a Parte 3 confirmar
         "vel_cruzamento": 1.5,  # m/s ao passar por cruzamentos
         "vel_doca": 1.0,        # m/s manobrando na doca
         "vel_curva_min": 0.8,   # m/s numa curva fechada
