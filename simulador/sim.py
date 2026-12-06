@@ -15,12 +15,14 @@ Um passo, na ordem (entre parênteses, o nível):
 
 Rodar sem janela:
     uv run sim.py --semente 3 --segundos 60
+    uv run sim.py --cenario cruzamento_cego --segundos 30     (roteiro fixo de cenarios/)
 """
 import argparse
 import hashlib
+import importlib
 import random
 
-from agentes import criar_agentes
+from agentes import criar_agentes, criar_agentes_roteiro
 from borda import NoBorda
 from colisao import Colisao
 from config import AGENTES, BORDA, COLISAO, CONFIG, RADIO, SENSORES, SERVIDOR
@@ -32,17 +34,19 @@ from servidor import Servidor
 
 
 class Simulacao:
-    def __init__(self, semente=CONFIG["semente"], criar=None):
-        """criar: função (planta, semente) -> lista de agentes. Sem ela, usa as tarefas
-        sorteadas de config.AGENTES. Os roteiros fixos dos testes (0.3) entram por aqui."""
+    def __init__(self, semente=CONFIG["semente"], roteiro=None):
+        """roteiro: dicionário ROTEIRO de um arquivo de cenarios/ (veja carregar_cenario).
+        Sem ele, usa as tarefas sorteadas de config.AGENTES."""
         self.semente = semente
         self.dt = CONFIG["dt"]
         self.t, self.passos = 0.0, 0
         self.planta = Planta()
-        if criar is None:
+        if roteiro is None:
             self.mundo = criar_agentes(self.planta, AGENTES, semente)
         else:
-            self.mundo = criar(self.planta, semente)
+            self.mundo = criar_agentes_roteiro(self.planta, roteiro, AGENTES, semente)
+        # eventos com hora marcada, ex. (30.0, "sos", "ped-03"); quem os usa são a 3.4 e a 4.5
+        self.eventos_roteiro = sorted((roteiro or {}).get("eventos", []))
         # cada nível tem o próprio sorteio: mexer no rádio não muda o caminho das pessoas
         self.sensores = Sensores(SENSORES, self._sorteio("sensores"))
         self.radio = Radio(self.planta, RADIO, self._sorteio("radio"))
@@ -84,12 +88,18 @@ class Simulacao:
         return hashlib.sha1(s.encode()).hexdigest()[:12]
 
 
+def carregar_cenario(nome):
+    """O ROTEIRO de cenarios/<nome>.py."""
+    return importlib.import_module(f"cenarios.{nome}").ROTEIRO
+
+
 def main():
     ap = argparse.ArgumentParser(description="Roda a simulação sem janela.")
     ap.add_argument("--semente", type=int, default=CONFIG["semente"])
     ap.add_argument("--segundos", type=float, default=60)
+    ap.add_argument("--cenario", help="roteiro fixo de cenarios/, ex. cruzamento_cego")
     a = ap.parse_args()
-    sim = Simulacao(a.semente)
+    sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None)
     sim.rodar(a.segundos)
     print(f"semente {a.semente} · {sim.t:.1f} s · {sim.passos} passos · assinatura {sim.assinatura()}")
     for ag in sim.mundo:
