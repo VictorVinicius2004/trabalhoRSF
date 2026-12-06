@@ -1,0 +1,14 @@
+# Ambiente virtual (uv) e cache do Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Arquivos gerados pelo simulador
+simulador/quadros/
+simulador/resultados/*.db
+
+# Editores e sistema
+.vscode/
+.idea/
+*.swp
+.DS_Store

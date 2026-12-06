@@ -1,0 +1,8 @@
+[project]
+name = "simulador-galpao"
+version = "0.1.0"
+description = "Simulador do galpão: empilhadeiras, pedestres e o sistema de alerta (Parte 4)"
+requires-python = ">=3.12"
+dependencies = [
+    "pygame-ce>=2.5",
+]
