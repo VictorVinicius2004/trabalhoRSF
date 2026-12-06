@@ -1,14 +1,19 @@
 """Tela do simulador (pygame-ce): desenha a planta, os equipamentos e os agentes.
 
 A tela só OBSERVA: lê a planta e os agentes, nunca muda nada neles.
+
+Tamanho: tudo é desenhado na escala ESCALA (2 = o dobro do tamanho original). Se a janela não
+couber no monitor, a escala diminui sozinha até caber. Ao gravar quadros, usa ESCALA como está.
 """
 import math
 
 import pygame
 
-PX_M = 20            # pixels por metro
-TOPO = 34            # faixa de cima com os nomes das áreas
-LADO = 300           # painel da direita
+ESCALA = 2.0         # 1 = tamanho original (20 px por metro)
+PX_M = 20            # pixels por metro, na escala 1
+TOPO = 34            # faixa de cima com os nomes das áreas, na escala 1
+LADO = 300           # painel da direita, na escala 1
+MARGEM_MONITOR = (40, 80)   # px que sobram na largura e na altura (barra de tarefas, título)
 
 COR = {
     "fundo": (246, 246, 243), "tinta": (21, 23, 26), "mudo": (95, 99, 106),
@@ -24,33 +29,54 @@ ESPERAS = ("esperando pedestre", "fila", "esperando empilhadeira passar")
 
 
 class Tela:
-    def __init__(self, planta, titulo="Simulador do galpão"):
+    def __init__(self, planta, titulo="Simulador do galpão", escala=ESCALA):
         pygame.init()
         self.p = planta
-        self.lm, self.am = int(planta.largura_m * PX_M), int(planta.altura_m * PX_M)
-        self.tela = pygame.display.set_mode((self.lm + LADO, self.am + TOPO))
+        self.k = self._cabe_no_monitor(planta, escala)
+        self.px_m, self.topo, self.lado = PX_M * self.k, self.e(TOPO), self.e(LADO)
+        self.lm, self.am = int(planta.largura_m * self.px_m), int(planta.altura_m * self.px_m)
+        self.tela = pygame.display.set_mode((self.lm + self.lado, self.am + self.topo))
         pygame.display.set_caption(titulo)
-        self.f_peq = pygame.font.Font(None, 17)
-        self.f_med = pygame.font.Font(None, 21)
-        self.f_gde = pygame.font.Font(None, 26)
+        self.f_peq = pygame.font.Font(None, self.e(17))
+        self.f_med = pygame.font.Font(None, self.e(21))
+        self.f_gde = pygame.font.Font(None, self.e(26))
         self.mostrar_rotas = True
         self._fundo = self._desenha_planta()
 
+    @staticmethod
+    def _cabe_no_monitor(planta, escala):
+        """Diminui a escala se a janela for maior que o monitor (nunca ao gravar sem janela)."""
+        if pygame.display.get_driver() in ("dummy", "offscreen"):
+            return escala
+        info = pygame.display.Info()
+        if info.current_w <= 0 or info.current_h <= 0:
+            return escala
+        largura = planta.largura_m * PX_M + LADO
+        altura = planta.altura_m * PX_M + TOPO
+        cabe = min((info.current_w - MARGEM_MONITOR[0]) / largura,
+                   (info.current_h - MARGEM_MONITOR[1]) / altura)
+        return max(1.0, min(escala, cabe))
+
+    def e(self, v):
+        """Tamanho em pixels de algo que mede v na escala 1."""
+        return max(1, round(v * self.k))
+
     def px(self, x, y):
-        return int(x * PX_M), int(y * PX_M) + TOPO
+        return int(x * self.px_m), int(y * self.px_m) + self.topo
 
     # ---------- planta (desenhada uma vez só) ----------
     def _desenha_planta(self):
+        e, topo = self.e, self.topo
         s = pygame.Surface(self.tela.get_size())
         s.fill(COR["fundo"])
-        p, c = self.p, self.p.cel * PX_M
+        p, c = self.p, self.p.cel * self.px_m
         for l in range(p.linhas):
             for k in range(p.colunas):
                 t = p.grade[l][k]
-                r = pygame.Rect(round(k * c), round(l * c) + TOPO, math.ceil(c), math.ceil(c))
+                r = pygame.Rect(round(k * c), round(l * c) + topo, math.ceil(c), math.ceil(c))
                 s.fill(COR[t], r)
                 if t == "prateleira":
-                    s.fill(COR["palete"], r.inflate(-3, -3))
+                    s.fill(COR["palete"], r.inflate(-e(3), -e(3)))
                 elif t == "cruzamento":
                     # na passarela as listras ficam em pé; no corredor, deitadas
                     vizinhos = [p.grade[l][kk] for kk in (k - 1, k + 1) if 0 <= kk < p.colunas]
@@ -58,7 +84,7 @@ class Tela:
                     if (k if em_pe else l) % 2 == 0:
                         s.fill(COR["faixa"], r)
                 elif t == "doca":
-                    pygame.draw.line(s, COR["tinta"], r.topleft, r.bottomright, 1)
+                    pygame.draw.line(s, COR["tinta"], r.topleft, r.bottomright, e(1))
         # faixas amarelas na borda dos corredores das empilhadeiras
         for l in range(p.linhas):
             for k in range(p.colunas):
@@ -67,46 +93,47 @@ class Tela:
                 for dl, dk in ((0, 1), (0, -1), (1, 0), (-1, 0)):
                     nl, nk = l + dl, k + dk
                     if 0 <= nl < p.linhas and 0 <= nk < p.colunas and p.grade[nl][nk] not in ("corredor", "cruzamento"):
-                        x0, y0 = k * c, l * c + TOPO
+                        x0, y0 = k * c, l * c + topo
                         if dk:
                             x = x0 + (c - 1 if dk > 0 else 0)
-                            pygame.draw.line(s, COR["faixa"], (x, y0), (x, y0 + c - 1), 2)
+                            pygame.draw.line(s, COR["faixa"], (x, y0), (x, y0 + c - 1), e(2))
                         else:
                             y = y0 + (c - 1 if dl > 0 else 0)
-                            pygame.draw.line(s, COR["faixa"], (x0, y), (x0 + c - 1, y), 2)
+                            pygame.draw.line(s, COR["faixa"], (x0, y), (x0 + c - 1, y), e(2))
         # zonas especiais (translúcidas) e áreas
         camada = pygame.Surface(s.get_size(), pygame.SRCALPHA)
         for z in p.zonas:
-            r = pygame.Rect(*self.px(z["x"], z["y"]), int(z["w"] * PX_M), int(z["h"] * PX_M))
+            r = pygame.Rect(*self.px(z["x"], z["y"]), int(z["w"] * self.px_m), int(z["h"] * self.px_m))
             if "area" in z:
                 txt = self.f_med.render(z["nome"], True, COR["tinta"])
-                if txt.get_width() > r.width - 12:          # não cabe: só "Área C"
+                if txt.get_width() > r.width - e(12):       # não cabe: só "Área C"
                     txt = self.f_med.render(z["nome"].split(" · ")[0], True, COR["tinta"])
-                s.blit(txt, (r.x + 8, 9))
+                s.blit(txt, (r.x + e(8), e(9)))
                 if r.x > 0:
-                    for y in range(TOPO, self.am + TOPO, 12):
-                        pygame.draw.line(s, COR["tinta"], (r.x, y), (r.x, y + 6), 2)
+                    for y in range(topo, self.am + topo, e(12)):
+                        pygame.draw.line(s, COR["tinta"], (r.x, y), (r.x, y + e(6)), e(2))
                 continue
             cor = COR.get(z.get("tipo"), COR["mudo"])
             camada.fill((*cor, 40), r)
-            pygame.draw.rect(camada, (*cor, 230), r, 2)
+            pygame.draw.rect(camada, (*cor, 230), r, e(2))
             rotulo = {"restrita": "Zona restrita", "confinado": "Confinado (NR-33)"}.get(z.get("tipo"), z["nome"])
-            camada.blit(self.f_peq.render(rotulo, True, cor), (r.x + 5, r.bottom - 16))
+            camada.blit(self.f_peq.render(rotulo, True, cor), (r.x + e(5), r.bottom - e(16)))
         s.blit(camada, (0, 0))
         # lugares com nome, âncoras e nós
         for nome, (x, y) in p.rotulos.items():
             cx, cy = self.px(x, y)
-            pygame.draw.circle(s, COR["tinta"], (cx, cy), 2)
-            s.blit(self.f_peq.render(nome, True, COR["tinta"]), (cx + 5, cy - 6))
+            pygame.draw.circle(s, COR["tinta"], (cx, cy), e(2))
+            s.blit(self.f_peq.render(nome, True, COR["tinta"]), (cx + e(5), cy - e(6)))
         for _, x, y in p.ancoras():
             cx, cy = self.px(x, y)
-            pygame.draw.polygon(s, COR["ancora"], [(cx, cy - 5), (cx + 5, cy), (cx, cy + 5), (cx - 5, cy)])
+            d = e(5)
+            pygame.draw.polygon(s, COR["ancora"], [(cx, cy - d), (cx + d, cy), (cx, cy + d), (cx - d, cy)])
         for n in p.nos():
             cx, cy = self.px(n["x"], n["y"])
-            pygame.draw.rect(s, COR["no"], (cx - 6, cy - 6, 12, 12), border_radius=2)
+            pygame.draw.rect(s, COR["no"], (cx - e(6), cy - e(6), e(12), e(12)), border_radius=e(2))
             txt = self.f_peq.render(f"nó {n['area']}", True, COR["no"])
-            lado = cx + 8 if cx + 8 + txt.get_width() < self.lm else cx - 8 - txt.get_width()
-            s.blit(txt, (lado, cy - 6))
+            lado = cx + e(8) if cx + e(8) + txt.get_width() < self.lm else cx - e(8) - txt.get_width()
+            s.blit(txt, (lado, cy - e(6)))
         return s
 
     # ---------- a cada quadro ----------
@@ -118,7 +145,7 @@ class Tela:
                 if a.rota:
                     pts = [self.px(a.x, a.y)] + [self.px(x, y) for x, y in a.rota]
                     cor = COR["empilhadeira"] if a.tipo == "empilhadeira" else COR[a.funcao]
-                    pygame.draw.lines(tela, cor, False, pts, 1)
+                    pygame.draw.lines(tela, cor, False, pts, self.e(1))
         for a in mundo:
             if a.tipo == "empilhadeira":
                 self._empilhadeira(a)
@@ -128,59 +155,62 @@ class Tela:
         self._painel(mundo, t, velocidade, pausado)
 
     def _empilhadeira(self, a):
+        e = self.e
         fx, fy = a.dx, a.dy                 # frente
         lx, ly = -fy, fx                    # lado
         def pt(f, l):
             return self.px(a.x + fx * f + lx * l, a.y + fy * f + ly * l)
         corpo = [pt(-1.0, -0.55), pt(0.4, -0.55), pt(0.4, 0.55), pt(-1.0, 0.55)]
         pygame.draw.polygon(self.tela, COR["empilhadeira"], corpo)
-        pygame.draw.polygon(self.tela, COR["tinta"], corpo, 2)
+        pygame.draw.polygon(self.tela, COR["tinta"], corpo, e(2))
         pygame.draw.polygon(self.tela, COR["tinta"], [pt(-0.7, -0.35), pt(-0.1, -0.35), pt(-0.1, 0.35), pt(-0.7, 0.35)])
         for l in (-0.3, 0.3):               # garfos
-            pygame.draw.line(self.tela, COR["tinta"], pt(0.4, l), pt(1.3, l), 3)
+            pygame.draw.line(self.tela, COR["tinta"], pt(0.4, l), pt(1.3, l), e(3))
         if a.estado in ESPERAS:
-            pygame.draw.circle(self.tela, COR["espera"], self.px(a.x, a.y), int(1.4 * PX_M), 2)
+            pygame.draw.circle(self.tela, COR["espera"], self.px(a.x, a.y), int(1.4 * self.px_m), e(2))
         cx, cy = self.px(a.x, a.y)
-        self.tela.blit(self.f_peq.render(a.id, True, COR["tinta"]), (cx - 18, cy - 34))
+        self.tela.blit(self.f_peq.render(a.id, True, COR["tinta"]), (cx - e(18), cy - e(34)))
 
     def _pedestre(self, a):
+        e = self.e
         cx, cy = self.px(a.x, a.y)
         if a.estado in ESPERAS:
-            pygame.draw.circle(self.tela, COR["espera"], (cx, cy), 12, 2)
-        pygame.draw.circle(self.tela, COR[a.funcao], (cx, cy), 7)
-        pygame.draw.circle(self.tela, COR["faixa"], (cx, cy), 7, 2)
-        self.tela.blit(self.f_peq.render(a.id, True, COR["tinta"]), (cx - 16, cy - 22))
+            pygame.draw.circle(self.tela, COR["espera"], (cx, cy), e(12), e(2))
+        pygame.draw.circle(self.tela, COR[a.funcao], (cx, cy), e(7))
+        pygame.draw.circle(self.tela, COR["faixa"], (cx, cy), e(7), e(2))
+        self.tela.blit(self.f_peq.render(a.id, True, COR["tinta"]), (cx - e(16), cy - e(22)))
 
     def _painel(self, mundo, t, velocidade, pausado):
-        x0, tela = self.lm + 14, self.tela
-        tela.fill(COR["fundo"], (self.lm, 0, LADO, self.am + TOPO))
-        pygame.draw.line(tela, COR["parede"], (self.lm, 0), (self.lm, self.am + TOPO), 2)
+        e, topo, lado = self.e, self.topo, self.lado
+        x0, tela = self.lm + e(14), self.tela
+        tela.fill(COR["fundo"], (self.lm, 0, lado, self.am + topo))
+        pygame.draw.line(tela, COR["parede"], (self.lm, 0), (self.lm, self.am + topo), e(2))
         m, s = divmod(int(t), 60)
         tela.blit(self.f_gde.render(f"{m:02d}:{s:02d}   {velocidade:g}×{'   PAUSADO' if pausado else ''}",
-                                    True, COR["tinta"]), (x0, 9))
-        y = 42
+                                    True, COR["tinta"]), (x0, e(9)))
+        y = e(42)
         for a in mundo:
             cor = COR["empilhadeira"] if a.tipo == "empilhadeira" else COR[a.funcao]
-            pygame.draw.circle(tela, cor, (x0 + 5, y + 6), 5)
-            tela.blit(self.f_peq.render(f"{a.id}  {a.vel:3.1f} m/s", True, COR["tinta"]), (x0 + 15, y))
+            pygame.draw.circle(tela, cor, (x0 + e(5), y + e(6)), e(5))
+            tela.blit(self.f_peq.render(f"{a.id}  {a.vel:3.1f} m/s", True, COR["tinta"]), (x0 + e(15), y))
             cor_estado = COR["espera"] if a.estado in ESPERAS else COR["mudo"]
-            tela.blit(self.f_peq.render(a.estado.replace("indo para ", "indo p/ ")[:26], True, cor_estado), (x0 + 112, y))
-            y += 19
-        y += 10
-        pygame.draw.line(tela, COR["chao"], (x0, y - 5), (self.lm + LADO - 14, y - 5), 1)
+            tela.blit(self.f_peq.render(a.estado.replace("indo para ", "indo p/ ")[:26], True, cor_estado), (x0 + e(112), y))
+            y += e(19)
+        y += e(10)
+        pygame.draw.line(tela, COR["chao"], (x0, y - e(5)), (self.lm + lado - e(14), y - e(5)), e(1))
         itens = [("q", "corredor", "corredor"), ("q", "passarela", "passarela"),
                  ("q", "faixa", "cruzamento"), ("q", "doca", "doca"),
                  ("q", "palete", "prateleira"), ("c", "conferente", "conferente"),
                  ("c", "separador", "separador"), ("c", "manutencao", "manutenção"),
                  ("c", "empilhadeira", "empilhadeira"), ("a", "espera", "esperando")]
         for i, (forma, chave, texto) in enumerate(itens):
-            cx, cy = x0 + (i % 2) * 136, y + (i // 2) * 18
+            cx, cy = x0 + (i % 2) * e(136), y + (i // 2) * e(18)
             if forma == "q":
-                tela.fill(COR[chave], (cx, cy + 2, 14, 10))
+                tela.fill(COR[chave], (cx, cy + e(2), e(14), e(10)))
             elif forma == "c":
-                pygame.draw.circle(tela, COR[chave], (cx + 7, cy + 7), 6)
+                pygame.draw.circle(tela, COR[chave], (cx + e(7), cy + e(7)), e(6))
             else:
-                pygame.draw.circle(tela, COR[chave], (cx + 7, cy + 7), 7, 2)
-            tela.blit(self.f_peq.render(texto, True, COR["tinta"]), (cx + 20, cy))
-        tela.blit(self.f_peq.render("espaço: pausa   1 2 4 8: velocidade", True, COR["mudo"]), (x0, self.am + TOPO - 38))
-        tela.blit(self.f_peq.render("C: mostra/esconde rotas   ESC: sai", True, COR["mudo"]), (x0, self.am + TOPO - 20))
+                pygame.draw.circle(tela, COR[chave], (cx + e(7), cy + e(7)), e(7), e(2))
+            tela.blit(self.f_peq.render(texto, True, COR["tinta"]), (cx + e(20), cy))
+        tela.blit(self.f_peq.render("espaço: pausa   1 2 4 8: velocidade", True, COR["mudo"]), (x0, self.am + topo - e(38)))
+        tela.blit(self.f_peq.render("C: mostra/esconde rotas   ESC: sai", True, COR["mudo"]), (x0, self.am + topo - e(20)))
