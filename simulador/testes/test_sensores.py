@@ -2,6 +2,7 @@
 
     uv run python -m unittest discover -s testes -v
 """
+import math
 import os
 import random
 import statistics
@@ -245,6 +246,119 @@ class TestSOS(unittest.TestCase):
         self.assertEqual(len(sos), 1)
         self.assertAlmostEqual(sos[0]["ts"], 3.0)
         self.assertTrue(sim.mundo[0].sos)
+
+
+def alerta(alvo, estado="ligado", motivo="colisao", acao="frear", origem="emp-01", ts=0.0):
+    return {"tipo": "alerta", "estado": estado, "alvo": alvo, "com": [], "motivo": motivo,
+            "acao": acao, "origem": origem, "ts": ts}
+
+
+class Roteirizado:
+    """Uma Simulacao em que o teste escolhe quais alertas o decisor manda em cada passo."""
+
+    def __init__(self, roteiro):
+        self.sim = Simulacao(1, roteiro)
+        self.fila = []
+        self.sim.colisao.decidir = lambda msgs, t: [self.fila.pop(0) for _ in list(self.fila)]
+
+    def ate(self, t):
+        self.sim.rodar(t)
+
+    def manda(self, *alertas):
+        self.fila += alertas
+        self.sim.passo()
+
+
+EMPILHADEIRA_NO_CORREDOR = {"agentes": [{"id": "emp-01", "tipo": "empilhadeira", "inicio": "doca_2",
+                                         "tarefas": ["estoque_15"]}]}
+PEDESTRE_ANDANDO = {"agentes": [{"id": "ped-01", "tipo": "pedestre", "inicio": "escritorio",
+                                 "tarefas": ["conferencia"]}]}
+
+
+class TestAtuadores(unittest.TestCase):
+    """3.5: Sensores.atuar aplica cada alerta C4 ao agente certo."""
+
+    def test_empilhadeira_para_dentro_da_distancia_de_frenagem(self):
+        """Pronto quando da 3.5: para dentro de v² / (2 × 2,0) e volta a andar com o desligado."""
+        r = Roteirizado(EMPILHADEIRA_NO_CORREDOR)
+        emp = r.sim.mundo[0]
+        r.ate(9.0)                                  # no corredor, a 2,5 m/s
+        v = emp.vel
+        self.assertAlmostEqual(v, 2.5)
+        # no passo em que o alerta chega, a empilhadeira já andou (0,25 m): é a latência de 1 passo,
+        # que entra na conta do RNF01. A frenagem conta a partir daí, com o freio já ligado.
+        r.manda(alerta("emp-01"))
+        x0, y0 = emp.x, emp.y
+        while emp.vel > 0:
+            r.sim.passo()
+        freio = 2.0
+        self.assertLessEqual(math.hypot(emp.x - x0, emp.y - y0), v ** 2 / (2 * freio))
+        self.assertTrue(emp.freando)
+        self.assertEqual(emp.sinal, "colisao")
+        r.ate(r.sim.t + 3)
+        self.assertEqual(emp.vel, 0.0)              # continua parada enquanto o alerta vale
+        r.manda(alerta("emp-01", "desligado"))
+        r.ate(r.sim.t + 2)
+        self.assertGreater(emp.vel, 0.5)
+        self.assertFalse(emp.freando)
+        self.assertIsNone(emp.sinal)
+
+    def test_pedestre_para_depois_do_tempo_de_reacao(self):
+        r = Roteirizado(PEDESTRE_ANDANDO)
+        ped = r.sim.mundo[0]
+        r.ate(4.0)
+        self.assertGreater(ped.vel, 1.0)
+        r.manda(alerta("ped-01", acao="sinal"))
+        self.assertEqual(ped.sinal, "colisao")
+        reacao = SENSORES["tempo_reacao_s"]
+        r.ate(r.sim.t + reacao - 0.2)
+        self.assertGreater(ped.vel, 1.0)            # ainda não reagiu
+        r.ate(r.sim.t + 1.0)
+        self.assertEqual(ped.vel, 0.0)              # parou (freio de 3 m/s²)
+        r.manda(alerta("ped-01", "desligado", acao="sinal"))
+        r.ate(r.sim.t + 1.5)
+        self.assertGreater(ped.vel, 0.5)
+
+    def test_sinal_que_nao_e_colisao_nao_para_o_pedestre(self):
+        r = Roteirizado(PEDESTRE_ANDANDO)
+        ped = r.sim.mundo[0]
+        r.ate(4.0)
+        r.manda(alerta("ped-01", motivo="invasao", acao="sinal", origem="no-C"))
+        r.ate(r.sim.t + 3)
+        self.assertEqual(ped.sinal, "invasao")
+        self.assertGreater(ped.vel, 1.0)
+
+    def test_dois_decisores_nao_se_atrapalham(self):
+        """O desligado de uma origem não apaga o alerta ligado por outra."""
+        r = Roteirizado(EMPILHADEIRA_NO_CORREDOR)
+        emp = r.sim.mundo[0]
+        r.ate(9.0)
+        r.manda(alerta("emp-01", origem="emp-01"), alerta("emp-01", origem="emp-02"))
+        r.manda(alerta("emp-01", "desligado", origem="emp-01"))
+        self.assertTrue(emp.freando)
+        r.manda(alerta("emp-01", "desligado", origem="emp-02"))
+        self.assertFalse(emp.freando)
+
+    def test_mostra_o_motivo_mais_grave(self):
+        r = Roteirizado(PEDESTRE_ANDANDO)
+        ped = r.sim.mundo[0]
+        r.manda(alerta("ped-01", motivo="bateria_baixa", acao="sinal", origem="no-A"),
+                alerta("ped-01", motivo="invasao", acao="sinal", origem="no-A"))
+        self.assertEqual(ped.sinal, "invasao")
+
+    def test_sos_desligado_apaga_o_sos(self):
+        r = Roteirizado(PEDESTRE_ANDANDO)
+        ped = r.sim.mundo[0]
+        r.sim.sensores.apertar_sos("ped-01")
+        r.sim.passo()
+        self.assertTrue(ped.sos)
+        r.manda(alerta("ped-01", "desligado", motivo="sos", acao="sinal", origem="no-A"))
+        self.assertFalse(ped.sos)
+
+    def test_alvo_desconhecido_e_ignorado(self):
+        r = Roteirizado(PEDESTRE_ANDANDO)
+        r.manda(alerta("emp-99"))
+        self.assertIsNone(r.sim.mundo[0].sinal)
 
 
 class TestNaSimulacao(unittest.TestCase):

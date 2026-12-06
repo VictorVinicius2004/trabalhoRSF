@@ -13,11 +13,17 @@ Mensagem C3: {"id", "tipo", "seq", "ts", "x", "y", "vel", "bateria"}
     metros, segundos de simulação, m/s, %; seq contado por tag, começando em 0.
     Campo extra (3.4): "sos": True na mensagem que sai logo depois do botão SOS.
 
+Alerta C4 (entra em atuar): {"tipo": "alerta", "estado": "ligado"|"desligado", "alvo", "com",
+    "motivo", "acao": "frear"|"sinal"|"nenhuma", "origem", "ts"}
+
 Feito:  3.1 erro de medição (posição e velocidade) · 3.2 taxa adaptativa · 3.3 bateria por mensagem
-        3.4 botão SOS
-Falta:  3.5 atuadores (hoje os alertas são ignorados)
+        3.4 botão SOS · 3.5 atuadores
 """
 import math
+
+# quando há mais de um alerta ligado no mesmo agente, o buzzer/LED mostra o mais grave
+PRIORIDADE = ["sos", "colisao", "confinado_tempo", "confinado_lotacao", "invasao",
+              "sem_sinal", "bateria_baixa"]
 
 
 def em_risco(a, b):
@@ -32,6 +38,9 @@ class Sensores:
         self._ultimo = {}                      # id da tag -> hora do último envio
         self.taxa = {}                         # id da tag -> taxa atual (Hz), a tela pode ler
         self._sos = set()                      # tags com SOS apertado, esperando o próximo passo
+        self._ativos = {}                      # id -> {(motivo, origem): acao} dos alertas ligados
+        self._reage_em = {}                    # id do pedestre -> hora em que ele começa a parar
+        self._t = 0.0                          # hora do passo atual (vem do medir)
 
     def apertar_sos(self, id):
         """3.4: a próxima mensagem da tag sai na hora, fora da taxa, com "sos": True.
@@ -40,6 +49,7 @@ class Sensores:
 
     def medir(self, mundo, t):
         """As mensagens C3 das tags que enviam neste passo."""
+        self._t = t
         msgs = []
         for a in mundo:
             if a.bateria <= 0:                 # 3.3: tag descarregada não envia nada
@@ -87,4 +97,38 @@ class Sensores:
         }
 
     def atuar(self, mundo, alertas):
-        pass
+        """3.5: aplica cada alerta C4 ao agente certo. Um alerta ligado fica valendo até chegar o
+        desligado com o mesmo motivo e a mesma origem, então dois decisores não se atrapalham.
+            frear -> a empilhadeira freia a config.AGENTES["empilhadeira"]["freio"] (2,0 m/s²)
+            sinal -> agente.sinal = motivo (buzzer, LED e vibração; a tela desenha)
+            pedestre com sinal de colisão para depois de tempo_reacao_s
+            sos desligado -> apaga agente.sos (a equipe atendeu o chamado)"""
+        por_id = {a.id: a for a in mundo}
+        for al in alertas:
+            alvo = por_id.get(al.get("alvo"))
+            if alvo is None:
+                continue
+            ativos = self._ativos.setdefault(alvo.id, {})
+            chave = (al["motivo"], al.get("origem"))
+            if al["estado"] == "ligado":
+                ativos[chave] = al.get("acao", "nenhuma")
+            else:
+                ativos.pop(chave, None)
+                if al["motivo"] == "sos":
+                    alvo.sos = False
+        for a in mundo:
+            self._aplica(a, self._ativos.get(a.id, {}))
+
+    def _aplica(self, a, ativos):
+        motivos = {m for (m, _), acao in ativos.items() if acao != "nenhuma"}
+        a.sinal = min(motivos, key=lambda m: PRIORIDADE.index(m) if m in PRIORIDADE else len(PRIORIDADE),
+                      default=None)
+        frear = "frear" in ativos.values()
+        if a.tipo == "pedestre":
+            # o pedestre não freia na hora: ouve o buzzer, entende e só então para
+            if "colisao" in motivos:
+                quando = self._reage_em.setdefault(a.id, self._t + self._cfg["tempo_reacao_s"])
+                frear = frear or self._t >= quando - 1e-9
+            else:
+                self._reage_em.pop(a.id, None)
+        a.frear(frear)

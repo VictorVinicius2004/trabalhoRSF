@@ -8,7 +8,8 @@ Contrato com o sim.py:
     Colisao(cfg)
     colisao.decidir(msgs, t) -> lista de alertas C4
 
-Alerta C4: {"alvo", "estado": "ligado"|"desligado", "motivo", "acao": "frear"|"sinal"|"nenhuma", "origem"}
+Alerta C4: {"tipo": "alerta", "estado": "ligado"|"desligado", "alvo", "com", "motivo",
+            "acao": "frear"|"sinal"|"nenhuma", "origem", "ts"}
 
 VERSÃO VAZIA (0.2): nunca alerta. A versão do esqueleto está em cenarios/esqueleto.py (classe
 Decisor) e vira o ponto de partida da tarefa 5.1.

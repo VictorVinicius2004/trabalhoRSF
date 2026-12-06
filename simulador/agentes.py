@@ -9,7 +9,8 @@ Contrato C2 (o que os outros níveis podem usar):
     agente.passo(dt)        -> só o sim.py chama
     agente.frear(ligado)    -> só os atuadores (nível 3) chamam
 Extras para a tela: agente.estado, agente.rota, agente.funcao, agente.destino
-Estado da tag, escrito só pelo nível 3: agente.sos (botão SOS apertado)
+Estado da tag, escrito só pelo nível 3: agente.sos (botão SOS apertado),
+    agente.sinal (motivo do alerta que o buzzer/LED está mostrando, ou None), agente.freando
 """
 import math
 import random
@@ -60,6 +61,7 @@ class Agente:
         self.bateria = rnd.uniform(70, 100)    # % da tag; quem gasta é o nível 3, a cada envio
         self.estado, self.rota, self.destino = "parado", [], None
         self.sos = False                       # o nível 3 liga quando o botão SOS é apertado
+        self.sinal = None                      # o nível 3 põe o motivo do alerta (buzzer, LED, vibração)
         self._planta, self._mundo, self._cfg, self._atentos = planta, mundo, cfg, atentos
         self._tarefas, self._rnd = tarefas, rnd
         var = cfg.get("variacao", 0)
@@ -79,6 +81,11 @@ class Agente:
     # ---------- contrato C2 ----------
     def frear(self, ligado):
         self._freando = ligado
+
+    @property
+    def freando(self):
+        """Freio de alerta ligado (a tela desenha o anel vermelho)."""
+        return self._freando
 
     def passo(self, dt):
         if self._pausa > 0:                    # trabalhando num posto
