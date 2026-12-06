@@ -13,6 +13,7 @@ CONFIG = {
 # Nível 3: sensores e atuadores (sensores.py, frente A)
 SENSORES = {
     "erro_posicao_m": 0.15,  # Parte 1 decide (UWB fica perto de 0,1 a 0,3 m)
+    "erro_vel": 0.1,         # m/s, desvio do erro da velocidade medida (provisório, Parte 1)
 }
 
 # Nível 4: rede sem fio (radio.py, frente A)
