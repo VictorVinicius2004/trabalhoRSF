@@ -28,8 +28,12 @@ enviada, e leva o campo "chegada". Uma mensagem é entregue no passo em que cheg
 do próximo passo (chegada < t + dt), sai nesta chamada; senão, espera na fila. Assim um atraso de
 10 ms não vira 100 ms só porque a simulação anda de 0,1 em 0,1 s.
 
-Feito:  4.1 perda por distância e obstáculos · 4.2 atraso
-Falta:  4.3 reenvio de alertas · 4.4 escolha do nó e handover · 4.5 falhas forçadas
+Reenvio (4.3), como o QoS 1 do MQTT: alertas C4 e mensagens com "sos" que se perdem são
+enviados de novo, até tentativas_max vezes no total, cada nova tentativa reenvio_ms depois da
+anterior. Posição de rotina nunca é reenviada. A cópia entregue leva "tentativas".
+
+Feito:  4.1 perda por distância e obstáculos · 4.2 atraso · 4.3 reenvio de alertas e SOS
+Falta:  4.4 escolha do nó e handover · 4.5 falhas forçadas
 """
 import heapq
 import itertools
@@ -123,7 +127,7 @@ class Radio:
         if no is not None:
             p, ancora, margem = self._melhor_ancora(x, y, self.nos[no]["area"])
             self.enlace[m["id"]] = (no, ancora, margem)
-            self._transmite(m, no, p, t, perdida_em=(x, y))
+            self._transmite(m, no, p, t, perdida_em=(x, y), prioritaria=bool(m.get("sos")))
         for outro, tipo in self._tipo.items():   # P2P: cada empilhadeira ouve as tags em volta
             if tipo != "empilhadeira":
                 continue
@@ -150,20 +154,25 @@ class Radio:
             p = self._enlace(ox, oy, x, y)[0]
         else:
             p = 0.0
-        return self._transmite(al, alvo, p, t, perdida_em=(x, y))
+        return self._transmite(al, alvo, p, t, perdida_em=(x, y), prioritaria=True)
 
-    def _transmite(self, m, destino, p, t, perdida_em=None, local=False):
+    def _transmite(self, m, destino, p, t, perdida_em=None, local=False, prioritaria=False):
         """Sorteia se a mensagem chega; se chega, põe a cópia na fila com a hora de chegada.
-        local: dentro do mesmo aparelho, sem rádio, sem perda e sem atraso. Devolve se chegou."""
+        local: dentro do mesmo aparelho, sem rádio, sem perda e sem atraso.
+        prioritaria: alerta ou SOS, reenviado se perder (4.3). Devolve se chegou."""
+        c = self._cfg
         if local:
-            atraso = 0.0
-        elif self._rnd.random() < p:
+            return self._enfileira(m, destino, t, 1)
+        for tentativa in range(1, (c["tentativas_max"] if prioritaria else 1) + 1):
+            envio = t + (tentativa - 1) * c["reenvio_ms"] / 1000
+            if self._rnd.random() >= p:
+                atraso = max(0.0, self._rnd.gauss(c["atraso_base_ms"], c["atraso_var_ms"])) / 1000
+                return self._enfileira(m, destino, envio + atraso, tentativa)
             if perdida_em:
                 self.perdidas.append((t, *perdida_em))
-            return False
-        else:
-            c = self._cfg
-            atraso = max(0.0, self._rnd.gauss(c["atraso_base_ms"], c["atraso_var_ms"])) / 1000
-        chegada = t + atraso
-        heapq.heappush(self._fila, (chegada, next(self._ordem), {**m, "destino": destino, "chegada": chegada}))
+        return False
+
+    def _enfileira(self, m, destino, chegada, tentativas):
+        copia = {**m, "destino": destino, "chegada": chegada, "tentativas": tentativas}
+        heapq.heappush(self._fila, (chegada, next(self._ordem), copia))
         return True

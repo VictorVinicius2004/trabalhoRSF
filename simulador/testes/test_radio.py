@@ -2,6 +2,7 @@
 
     uv run python -m unittest discover -s testes -v
 """
+import itertools
 import math
 import os
 import random
@@ -158,6 +159,39 @@ class TestAtraso(unittest.TestCase):
         r = radio(atraso_base_ms=500.0)
         entregue = r.entregar([alerta("emp-01", "emp-01", acao="frear")], 0.0)
         self.assertEqual(entregue[0]["chegada"], 0.0)
+
+
+class TestReenvio(unittest.TestCase):
+    """4.3: alertas e SOS são reenviados até 3 vezes; posição de rotina nunca."""
+
+    def test_com_30_por_cento_de_perda(self):
+        """Pronto quando da 4.3: ~97% dos alertas chegam (1 − 0,3³), contra 70% das posições."""
+        r, n = radio(), 20000
+        alertas = sum(r._transmite({"id": "a"}, "x", 0.3, 0.0, prioritaria=True) for _ in range(n))
+        posicoes = sum(r._transmite({"id": "p"}, "x", 0.3, 0.0) for _ in range(n))
+        self.assertAlmostEqual(alertas / n, 1 - 0.3 ** 3, delta=0.01)
+        self.assertAlmostEqual(posicoes / n, 0.7, delta=0.01)
+
+    def test_cada_tentativa_atrasa_a_chegada(self):
+        r = radio(atraso_var_ms=0.0)
+        sorteios = itertools.chain([0.0, 0.0, 0.99], itertools.repeat(0.5))
+        r._rnd.random = sorteios.__next__                   # perde, perde, chega
+        self.assertTrue(r._transmite({"id": "a"}, "x", 0.5, 1.0, prioritaria=True))
+        chegada, _, copia = r._fila[0]
+        self.assertEqual(copia["tentativas"], 3)
+        esperado = 1.0 + (2 * RADIO["reenvio_ms"] + RADIO["atraso_base_ms"]) / 1000
+        self.assertAlmostEqual(chegada, esperado)
+
+    def test_sos_e_alerta_sao_prioritarios_posicao_nao(self):
+        r = radio()
+        r._rnd.random = lambda: 0.0                        # toda tentativa se perde
+        r.entregar([msg(x=6.0, y=20.0)], 0.0)
+        r.entregar([msg(x=6.0, y=20.0, seq=1, sos=True)], 0.1)
+        r.entregar([alerta("ped-01", "no-A")], 0.2)
+        perdas = [p[0] for p in r.perdidas]
+        self.assertEqual(perdas.count(0.0), 1)             # posição: 1 tentativa
+        self.assertEqual(perdas.count(0.1), 3)             # SOS: 3 tentativas
+        self.assertEqual(perdas.count(0.2), 3)             # alerta: 3 tentativas
 
 
 if __name__ == "__main__":

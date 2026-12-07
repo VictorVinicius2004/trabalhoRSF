@@ -40,6 +40,8 @@ RADIO = {
     "largura_db": 2.0,            # quão de repente a perda sobe perto da sensibilidade
     "atraso_base_ms": 10.0,       # 4.2: atraso médio de uma entrega pelo rádio
     "atraso_var_ms": 5.0,         # desvio do atraso (normal, nunca negativo)
+    "tentativas_max": 3,          # 4.3: alerta ou SOS perdido é enviado até 3 vezes (QoS 1)
+    "reenvio_ms": 20.0,           # espera antes de cada nova tentativa
     "p2p_mostra_perda_m": 10.0,   # só para a tela: perdas P2P entre tags mais perto que isso viram X
 }
 
