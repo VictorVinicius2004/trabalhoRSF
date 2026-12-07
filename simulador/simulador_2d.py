@@ -8,7 +8,7 @@ Rodar:      uv run simulador_2d.py
 Roteiro:    uv run simulador_2d.py --cenario cruzamento_cego      (roteiro fixo de cenarios/)
 Teclas:     espaço pausa · 1, 2, 4, 8 velocidade · C mostra/esconde as rotas · ESC sai
             clique escolhe um pedestre · S aperta o SOS dele
-            D derruba/religa o servidor (corta o cabo de todos os nós)
+            D derruba/religa o servidor (corta o cabo de todos os nós) · R mostra/esconde o rádio
 Gravar:     uv run simulador_2d.py --segundos 120 --gravar quadros   (salva 1 imagem a cada 0,5 s)
 """
 import argparse
@@ -35,6 +35,7 @@ def main():
 
     sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None)
     tela = Tela(sim.planta)
+    tela.radio = sim.radio
     relogio = pygame.time.Clock()
     acumulado, pausado, vel = 0.0, False, a.velocidade
 
@@ -48,6 +49,8 @@ def main():
             if ev.type == pygame.KEYDOWN:
                 if ev.key == pygame.K_s and tela.selecionado:
                     sim.sensores.apertar_sos(tela.selecionado)
+                elif ev.key == pygame.K_r:
+                    tela.mostrar_radio = not tela.mostrar_radio
                 elif ev.key == pygame.K_d:
                     (sim.radio.religar if sim.radio.cortados else sim.radio.cortar)("servidor")
                 elif ev.key == pygame.K_SPACE:

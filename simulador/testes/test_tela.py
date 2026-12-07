@@ -54,5 +54,35 @@ class TestTela(unittest.TestCase):
         self.assertEqual(Tela._situacao(self.ped)[0], "alerta: invasão")
 
 
+@unittest.skipIf(Tela is None, "pygame não instalado")
+class TestRadioNaTela(unittest.TestCase):
+    """4.6: linhas tag -> nó, X nas perdas, nó cinza com o cabo cortado."""
+
+    def setUp(self):
+        self.sim = Simulacao(1)
+        self.sim.rodar(5)
+        self.tela = Tela(self.sim.planta, escala=1.0)
+        self.tela.radio = self.sim.radio
+
+    def test_desenha_com_e_sem_o_radio(self):
+        for mostrar in (False, True):
+            self.tela.mostrar_radio = mostrar
+            self.tela.desenha(self.sim.mundo, self.sim.t, 1.0, False)
+
+    def test_no_cortado_fica_cinza(self):
+        self.sim.radio.cortar("no-B")
+        self.tela.desenha(self.sim.mundo, self.sim.t, 1.0, False)
+        no = next(n for n in self.sim.planta.nos() if n["id"] == "no-B")
+        cor = tuple(self.tela.tela.get_at(self.tela.px(no["x"], no["y"])))[:3]
+        self.assertEqual(cor, (95, 99, 106))
+
+    def test_perda_vira_x(self):
+        self.tela.mostrar_radio = True
+        self.sim.radio.perdidas.append((self.sim.t, 20.0, 12.0))
+        self.tela.desenha(self.sim.mundo, self.sim.t, 1.0, False)
+        cor = tuple(self.tela.tela.get_at(self.tela.px(20.0, 12.0)))[:3]
+        self.assertEqual(cor, VERMELHO)
+
+
 if __name__ == "__main__":
     unittest.main()

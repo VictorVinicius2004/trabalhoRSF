@@ -26,6 +26,8 @@ COR = {
 }
 NOME_FUNCAO = {"conferente": "conferente", "separador": "separador", "manutencao": "manutenção"}
 COR["alerta"] = (216, 30, 20)
+COR["sinal_bom"] = (0, 150, 70)
+COR["sinal_fraco"] = (230, 150, 0)
 COR["branco"] = (255, 255, 255)
 # motivo do alerta C4 -> (texto na tela, cor)
 MOTIVO = {
@@ -51,6 +53,8 @@ class Tela:
         self.f_gde = pygame.font.Font(None, self.e(26))
         self.mostrar_rotas = True
         self.selecionado = None            # id do agente escolhido com o mouse (tecla S: SOS)
+        self.radio = None                  # o Radio da simulação (4.6); a tela só lê
+        self.mostrar_radio = False         # tecla R: linhas tag -> nó e X nas perdas
         self._fundo = self._desenha_planta()
 
     @staticmethod
@@ -170,6 +174,8 @@ class Tela:
                     pts = [self.px(a.x, a.y)] + [self.px(x, y) for x, y in a.rota]
                     cor = COR["empilhadeira"] if a.tipo == "empilhadeira" else COR[a.funcao]
                     pygame.draw.lines(tela, cor, False, pts, self.e(1))
+        if self.radio is not None:
+            self._radio(mundo, t)
         for a in mundo:
             if a.tipo == "empilhadeira":
                 self._empilhadeira(a)
@@ -228,11 +234,47 @@ class Tela:
         if sinal and not (sinal == "sos" and sos):
             self._etiquetas.append((nome, cor, cx, cy + e(18)))   # o motivo fica fixo, mesmo com o ícone apagado
 
+    def _radio(self, mundo, t):
+        """4.6: o rádio, que seria invisível. Linha de cada tag ao nó que ela usa (verde: sinal
+        sobrando; amarelo: pouco; vermelho: no limite), X nas mensagens perdidas no último meio
+        segundo e nó cinza quando o cabo até o servidor está cortado."""
+        e, r = self.e, self.radio
+        nos = {n["id"]: self.px(n["x"], n["y"]) for n in self.p.nos()}
+        if self.mostrar_radio:
+            for a in mundo:
+                if a.id not in r.enlace:
+                    continue
+                no, _, margem = r.enlace[a.id]
+                cor = COR["sinal_bom"] if margem >= 10 else COR["sinal_fraco"] if margem >= 3 else COR["alerta"]
+                self._tracejada(cor, self.px(a.x, a.y), nos[no])   # tracejada: não confunde com rota
+            for tp, x, y in r.perdidas:
+                if t - tp < 0.5:
+                    cx, cy, d = *self.px(x, y), e(5)
+                    pygame.draw.line(self.tela, COR["alerta"], (cx - d, cy - d), (cx + d, cy + d), e(2))
+                    pygame.draw.line(self.tela, COR["alerta"], (cx - d, cy + d), (cx + d, cy - d), e(2))
+        for no in r.cortados:                  # sempre visível: é estado da rede, não enfeite
+            cx, cy = nos[no]
+            pygame.draw.rect(self.tela, COR["mudo"], (cx - e(6), cy - e(6), e(12), e(12)), border_radius=e(2))
+            self._etiquetas.append(("sem servidor", COR["mudo"], cx, cy + e(16)))
+
+    def _tracejada(self, cor, a, b, traco=5, vao=4):
+        e = self.e
+        (x0, y0), (x1, y1) = a, b
+        d = math.hypot(x1 - x0, y1 - y0)
+        if d < 1:
+            return
+        ux, uy, s = (x1 - x0) / d, (y1 - y0) / d, 0.0
+        while s < d:
+            f = min(s + e(traco), d)
+            pygame.draw.line(self.tela, cor, (x0 + ux * s, y0 + uy * s), (x0 + ux * f, y0 + uy * f), e(1))
+            s = f + e(vao)
+
     def _etiqueta(self, texto, cor, cx, cy):
-        """Texto branco numa pílula colorida, centrada em (cx, cy)."""
+        """Texto branco numa pílula colorida, centrada em (cx, cy), sem sair do mapa."""
         e = self.e
         txt = self.f_peq.render(texto, True, COR["branco"])
         w, h = txt.get_width() + e(10), txt.get_height() + e(2)
+        cx = max(w // 2 + e(2), min(cx, self.lm - w // 2 - e(2)))
         caixa = (cx - w // 2, cy - h // 2, w, h)
         pygame.draw.rect(self.tela, cor, caixa, border_radius=h // 2)
         self.tela.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2 + e(1)))
@@ -284,7 +326,8 @@ class Tela:
                  ("c", "separador", "separador"), ("c", "manutencao", "manutenção"),
                  ("c", "empilhadeira", "empilhadeira"), ("a", "espera", "esperando"),
                  ("a", "alerta", "freando / alerta"), ("t", "alerta", "alerta pisca"),
-                 ("s", "alerta", "botão SOS")]
+                 ("s", "alerta", "botão SOS"), ("x", "alerta", "msg perdida (R)"),
+                 ("l", "sinal_bom", "tag → nó (R)")]
         for i, (forma, chave, texto) in enumerate(itens):
             cx, cy = x0 + (i % 2) * e(136), y + (i // 2) * e(18)
             if forma == "q":
@@ -295,9 +338,15 @@ class Tela:
                 self._triangulo(cx + e(7), cy + e(7), COR[chave], tam=7)
             elif forma == "s":
                 pygame.draw.rect(tela, COR[chave], (cx - e(2), cy + e(1), e(18), e(12)), border_radius=e(6))
+            elif forma == "x":
+                pygame.draw.line(tela, COR[chave], (cx + e(2), cy + e(2)), (cx + e(12), cy + e(12)), e(2))
+                pygame.draw.line(tela, COR[chave], (cx + e(2), cy + e(12)), (cx + e(12), cy + e(2)), e(2))
+            elif forma == "l":
+                self._tracejada(COR[chave], (cx, cy + e(7)), (cx + e(16), cy + e(7)), traco=4, vao=3)
             else:
                 pygame.draw.circle(tela, COR[chave], (cx + e(7), cy + e(7)), e(7), e(2))
             tela.blit(self.f_peq.render(texto, True, COR["tinta"]), (cx + e(20), cy))
+        tela.blit(self.f_peq.render("R: rádio   D: derruba/religa servidor", True, COR["mudo"]), (x0, self.am + topo - e(74)))
         tela.blit(self.f_peq.render("clique: escolhe pedestre   S: SOS", True, COR["mudo"]), (x0, self.am + topo - e(56)))
         tela.blit(self.f_peq.render("espaço: pausa   1 2 4 8: velocidade", True, COR["mudo"]), (x0, self.am + topo - e(38)))
         tela.blit(self.f_peq.render("C: mostra/esconde rotas   ESC: sai", True, COR["mudo"]), (x0, self.am + topo - e(20)))
