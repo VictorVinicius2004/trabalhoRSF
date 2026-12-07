@@ -121,5 +121,44 @@ class TestCaminhos(unittest.TestCase):
         self.assertGreater(margem, 0)
 
 
+class TestAtraso(unittest.TestCase):
+    """4.2: cada entrega chega atraso_base_ms + variação depois do envio."""
+
+    def test_latencia_tem_media_e_variacao_configuradas(self):
+        """Pronto quando da 4.2."""
+        import statistics
+        r = radio()
+        lat = []
+        for k in range(2000):
+            t = k * 0.1
+            for m in r.entregar([msg(x=6.0, y=20.0, t=t, seq=k)], t):
+                lat.append((m["chegada"] - m["ts"]) * 1000)
+        self.assertAlmostEqual(statistics.mean(lat), RADIO["atraso_base_ms"], delta=0.5)
+        self.assertAlmostEqual(statistics.stdev(lat), RADIO["atraso_var_ms"], delta=0.5)
+        self.assertGreaterEqual(min(lat), 0.0)
+
+    def test_atraso_curto_chega_no_mesmo_passo(self):
+        r = radio()
+        self.assertEqual(len(r.entregar([msg(x=6.0, y=20.0)], 0.0)), 1)
+
+    def test_atraso_longo_chega_no_passo_seguinte(self):
+        r = radio(atraso_base_ms=150.0, atraso_var_ms=0.0)
+        self.assertEqual(r.entregar([msg(x=6.0, y=20.0)], 0.0), [])
+        chegou = r.entregar([], 0.1)
+        self.assertEqual(len(chegou), 1)
+        self.assertAlmostEqual(chegou[0]["chegada"], 0.15)
+
+    def test_sai_em_ordem_de_chegada(self):
+        r = radio(atraso_var_ms=30.0)
+        msgs = [msg(f"ped-{k:02d}", x=6.0, y=20.0) for k in range(20)]
+        chegadas = [m["chegada"] for m in r.entregar(msgs, 0.0) + r.entregar([], 0.1)]
+        self.assertEqual(chegadas, sorted(chegadas))
+
+    def test_local_nao_tem_atraso(self):
+        r = radio(atraso_base_ms=500.0)
+        entregue = r.entregar([alerta("emp-01", "emp-01", acao="frear")], 0.0)
+        self.assertEqual(entregue[0]["chegada"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

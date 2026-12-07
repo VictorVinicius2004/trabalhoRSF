@@ -23,9 +23,16 @@ Modelo de perda (log-distância), com d em metros e k = obstáculos no caminho:
     PL = PL0 + 10·n·log10(d) + k·A_prat        sinal = P_tx − PL
     chance de perder = 1 / (1 + exp((sinal − sensibilidade) / largura))
 
-Feito:  4.1 perda por distância e obstáculos
-Falta:  4.2 atraso · 4.3 reenvio de alertas · 4.4 escolha do nó e handover · 4.5 falhas forçadas
+Atraso (4.2): cada cópia entregue chega atraso_base_ms + uma variação sorteada depois de
+enviada, e leva o campo "chegada". Uma mensagem é entregue no passo em que chega: se chega antes
+do próximo passo (chegada < t + dt), sai nesta chamada; senão, espera na fila. Assim um atraso de
+10 ms não vira 100 ms só porque a simulação anda de 0,1 em 0,1 s.
+
+Feito:  4.1 perda por distância e obstáculos · 4.2 atraso
+Falta:  4.3 reenvio de alertas · 4.4 escolha do nó e handover · 4.5 falhas forçadas
 """
+import heapq
+import itertools
 import math
 
 from planta import OBSTACULOS
@@ -44,16 +51,22 @@ class Radio:
         self._obst = {}                        # cache de obstáculos entre duas células
         self.enlace = {}                       # id da tag -> (nó, âncora (x, y), margem em dB) (tela)
         self.perdidas = []                     # (t, x, y) de mensagens perdidas no último segundo (tela)
+        self._fila = []                        # (chegada, ordem, mensagem): a caminho
+        self._ordem = itertools.count()        # desempata chegadas iguais na ordem de envio
 
     # ---------- contrato com o sim.py ----------
     def entregar(self, msgs, t):
-        entregues = []
+        """Põe as mensagens novas a caminho e devolve as que chegam neste passo, em ordem de chegada."""
         for m in msgs:
             if m.get("tipo") == "alerta":
-                entregues += self._alerta(m, t)
+                self._alerta(m, t)
             else:
-                entregues += self._telemetria(m, t)
+                self._telemetria(m, t)
         self.perdidas = [p for p in self.perdidas if t - p[0] < 1.0]
+        fim = t + self._cfg["dt"] - 1e-9
+        entregues = []
+        while self._fila and self._fila[0][0] < fim:
+            entregues.append(heapq.heappop(self._fila)[2])
         return entregues
 
     # ---------- modelo de perda (4.1) ----------
@@ -106,28 +119,28 @@ class Radio:
     def _telemetria(self, m, t):
         x, y = m["x"], m["y"]
         self._pos[m["id"]], self._tipo[m["id"]] = (x, y), m["tipo"]
-        entregues = []
         no = self._no_de(m)
         if no is not None:
             p, ancora, margem = self._melhor_ancora(x, y, self.nos[no]["area"])
             self.enlace[m["id"]] = (no, ancora, margem)
-            entregues += self._transmite(m, no, p, t, perdida_em=(x, y))
+            self._transmite(m, no, p, t, perdida_em=(x, y))
         for outro, tipo in self._tipo.items():   # P2P: cada empilhadeira ouve as tags em volta
             if tipo != "empilhadeira":
                 continue
             if outro == m["id"]:
-                entregues += self._transmite(m, outro, 0.0, t)   # a tag da própria empilhadeira
+                self._transmite(m, outro, 0.0, t, local=True)   # a tag da própria empilhadeira
             else:
                 ox, oy = self._pos[outro]
                 perto = math.hypot(ox - x, oy - y) < self._cfg["p2p_mostra_perda_m"]
-                entregues += self._transmite(m, outro, self._enlace(x, y, ox, oy)[0], t,
-                                             perdida_em=(x, y) if perto else None)
-        return entregues
+                self._transmite(m, outro, self._enlace(x, y, ox, oy)[0], t,
+                                perdida_em=(x, y) if perto else None)
 
     def _alerta(self, al, t):
         alvo, origem = al["alvo"], al.get("origem")
-        if origem == alvo or alvo not in self._pos:
-            return self._transmite(al, alvo, 0.0, t)              # local, ou tag que o rádio não conhece
+        if origem == alvo:
+            return self._transmite(al, alvo, 0.0, t, local=True)  # a empilhadeira freando a si mesma
+        if alvo not in self._pos:
+            return self._transmite(al, alvo, 0.0, t)              # tag que o rádio ainda não ouviu
         x, y = self._pos[alvo]
         if origem in self.nos:                                    # nó -> âncoras -> tag
             no = self.enlace.get(alvo, (origem,))[0]
@@ -139,10 +152,18 @@ class Radio:
             p = 0.0
         return self._transmite(al, alvo, p, t, perdida_em=(x, y))
 
-    def _transmite(self, m, destino, p, t, perdida_em=None):
-        """Sorteia se a mensagem chega. Devolve [cópia com destino] ou []."""
-        if self._rnd.random() < p:
+    def _transmite(self, m, destino, p, t, perdida_em=None, local=False):
+        """Sorteia se a mensagem chega; se chega, põe a cópia na fila com a hora de chegada.
+        local: dentro do mesmo aparelho, sem rádio, sem perda e sem atraso. Devolve se chegou."""
+        if local:
+            atraso = 0.0
+        elif self._rnd.random() < p:
             if perdida_em:
                 self.perdidas.append((t, *perdida_em))
-            return []
-        return [{**m, "destino": destino}]
+            return False
+        else:
+            c = self._cfg
+            atraso = max(0.0, self._rnd.gauss(c["atraso_base_ms"], c["atraso_var_ms"])) / 1000
+        chegada = t + atraso
+        heapq.heappush(self._fila, (chegada, next(self._ordem), {**m, "destino": destino, "chegada": chegada}))
+        return True
