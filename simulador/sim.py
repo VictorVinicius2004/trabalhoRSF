@@ -66,7 +66,10 @@ class Simulacao:
             _, tipo, alvo = self.eventos_roteiro.pop(0)
             if tipo == "sos":
                 self.sensores.apertar_sos(alvo)
-            # "corta" e "religa" ficam para a 4.5
+            elif tipo == "corta":                       # alvo: id de um nó ou "servidor"
+                self.radio.cortar(alvo)
+            elif tipo == "religa":
+                self.radio.religar(alvo)
 
     def passo(self):
         dt, t = self.dt, self.t
@@ -81,7 +84,11 @@ class Simulacao:
             a, eventos = no.processar(chegaram, t)
             alertas += a
             for ev in eventos:
-                self.servidor.gravar(ev)
+                # com o cabo cortado (4.5) o evento não chega ao servidor; quem guarda e reenvia
+                # é a fila offline do nó (5.5), avisada pelo confirmar(evento, gravou), se existir
+                gravou = self.radio.ligado(no.id) and self.servidor.gravar(ev)
+                if hasattr(no, "confirmar"):
+                    no.confirmar(ev, bool(gravou))
         # os alertas também passam pelo rádio até o atuador (chega só o que o rádio entrega)
         entregues += self.radio.entregar(alertas, t)
         recebidos = [m for m in entregues if m.get("tipo") == "alerta"]

@@ -8,6 +8,7 @@ Rodar:      uv run simulador_2d.py
 Roteiro:    uv run simulador_2d.py --cenario cruzamento_cego      (roteiro fixo de cenarios/)
 Teclas:     espaço pausa · 1, 2, 4, 8 velocidade · C mostra/esconde as rotas · ESC sai
             clique escolhe um pedestre · S aperta o SOS dele
+            D derruba/religa o servidor (corta o cabo de todos os nós)
 Gravar:     uv run simulador_2d.py --segundos 120 --gravar quadros   (salva 1 imagem a cada 0,5 s)
 """
 import argparse
@@ -47,6 +48,8 @@ def main():
             if ev.type == pygame.KEYDOWN:
                 if ev.key == pygame.K_s and tela.selecionado:
                     sim.sensores.apertar_sos(tela.selecionado)
+                elif ev.key == pygame.K_d:
+                    (sim.radio.religar if sim.radio.cortados else sim.radio.cortar)("servidor")
                 elif ev.key == pygame.K_SPACE:
                     pausado = not pausado
                 elif ev.key == pygame.K_c:

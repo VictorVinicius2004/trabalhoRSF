@@ -243,5 +243,49 @@ class TestHandover(unittest.TestCase):
         self.assertEqual(destinos(r.entregar([msg(x=13.5, y=12.0, seq=2)], 0.2)), ["no-B"])
 
 
+class TestFalhas(unittest.TestCase):
+    """4.5: perda extra e corte do cabo, iguais em todas as sementes."""
+
+    def test_perda_extra_de_50_por_cento(self):
+        """Pronto quando da 4.5: com perda_extra = 0,5, cerca de metade das posições some."""
+        r = radio(perda_extra=0.5)
+        n = 4000
+        chegaram = sum(len(r.entregar([msg(x=6.0, y=20.0, t=k * 0.1, seq=k)], k * 0.1)) for k in range(n))
+        self.assertAlmostEqual(chegaram / n, 0.5, delta=0.03)
+
+    def test_perda_extra_soma_com_a_do_modelo(self):
+        r = radio(perda_extra=0.3)
+        r._rnd.random = lambda: 0.5                         # sorteio fixo
+        self.assertFalse(r._transmite({"id": "x"}, "y", 0.4, 0.0))   # 1 − 0,6 × 0,7 = 0,58 > 0,5
+        self.assertTrue(r._transmite({"id": "x"}, "y", 0.2, 0.0))    # 1 − 0,8 × 0,7 = 0,44 < 0,5
+
+    def test_cortar_e_religar(self):
+        r = radio()
+        r.cortar("no-C")
+        self.assertEqual((r.ligado("no-A"), r.ligado("no-C")), (True, False))
+        r.cortar("servidor")
+        self.assertFalse(any(r.ligado(n) for n in r.nos))
+        r.religar("servidor")
+        self.assertTrue(all(r.ligado(n) for n in r.nos))
+
+    def test_corte_nao_derruba_o_sem_fio(self):
+        r = radio()
+        r.cortar("servidor")
+        self.assertEqual(destinos(r.entregar([msg(x=6.0, y=20.0)], 0.0)), ["no-A"])
+
+    def test_com_o_corte_nada_passa_do_no_ao_servidor(self):
+        """Pronto quando da 4.5, pela simulação: eventos do roteiro cortam aos 2 s e religam aos 4 s."""
+        from sim import Simulacao
+        roteiro = {"agentes": [{"id": "ped-01", "tipo": "pedestre", "inicio": "escritorio", "tarefas": []}],
+                   "eventos": [(2.0, "corta", "servidor"), (4.0, "religa", "servidor")]}
+        sim = Simulacao(1, roteiro)
+        for no in sim.nos:                                  # cada nó gera um evento por passo
+            no.processar = lambda msgs, t, no=no: ([], [{"id_evento": f"{no.id}-{t:.1f}", "ts": t}])
+        sim.rodar(6)
+        gravados = [ev["ts"] for ev in sim.servidor.eventos]
+        self.assertFalse(any(2.0 - 1e-9 <= ts < 4.0 - 1e-9 for ts in gravados))
+        self.assertTrue(any(ts < 2.0 for ts in gravados) and any(ts >= 4.0 - 1e-9 for ts in gravados))
+
+
 if __name__ == "__main__":
     unittest.main()

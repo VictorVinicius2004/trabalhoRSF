@@ -36,9 +36,14 @@ Escolha do nó (4.4): a tag manda ao nó da área onde ACHA que está (posição
 nó quando passa margem_handover_m além da fronteira da área atual; perto da divisa, o erro de
 medição faria a tag ir e voltar a cada passo. Cada troca fica em radio.trocas.
 
+Falhas forçadas (4.5), para os testes 4 e 5:
+    radio.perda_extra   somada à perda do modelo em todo envio sem fio: 1 − (1 − p)(1 − extra)
+    radio.cortar(alvo) / radio.religar(alvo)   cabo nó <-> servidor e nó <-> nó;
+                        alvo = id de um nó ou "servidor" (todos). radio.ligado(no) diz se passa.
+    O sem fio continua funcionando com o cabo cortado: os alertas são decididos no nó e na tag.
+
 Feito:  4.1 perda por distância e obstáculos · 4.2 atraso · 4.3 reenvio de alertas e SOS
-        4.4 escolha do nó e handover
-Falta:  4.5 falhas forçadas
+        4.4 escolha do nó e handover · 4.5 falhas forçadas
 """
 import heapq
 import itertools
@@ -63,6 +68,8 @@ class Radio:
         self._area = {z["area"]: z for z in planta.zonas if "area" in z}   # retângulo de cada área
         self.no_de = {}                        # id da tag -> nó que ela está usando
         self.trocas = []                       # (t, id da tag, nó antigo, nó novo): cada handover
+        self.perda_extra = cfg.get("perda_extra", 0.0)   # 4.5: o teste 5 varia de 0 a 0,5
+        self.cortados = set()                  # 4.5: nós com o cabo cortado
         self._fila = []                        # (chegada, ordem, mensagem): a caminho
         self._ordem = itertools.count()        # desempata chegadas iguais na ordem de envio
 
@@ -80,6 +87,18 @@ class Radio:
         while self._fila and self._fila[0][0] < fim:
             entregues.append(heapq.heappop(self._fila)[2])
         return entregues
+
+    # ---------- falhas forçadas (4.5) ----------
+    def cortar(self, alvo):
+        """Corta o cabo de um nó ("no-B") ou do servidor ("servidor" = todos os nós)."""
+        self.cortados |= set(self.nos) if alvo == "servidor" else {alvo}
+
+    def religar(self, alvo):
+        self.cortados -= set(self.nos) if alvo == "servidor" else {alvo}
+
+    def ligado(self, no):
+        """O cabo do nó até o servidor (e aos outros nós) está passando?"""
+        return no not in self.cortados
 
     # ---------- modelo de perda (4.1) ----------
     def perda(self, d, obstaculos):
@@ -189,6 +208,7 @@ class Radio:
         c = self._cfg
         if local:
             return self._enfileira(m, destino, t, 1)
+        p = 1 - (1 - p) * (1 - self.perda_extra)
         for tentativa in range(1, (c["tentativas_max"] if prioritaria else 1) + 1):
             envio = t + (tentativa - 1) * c["reenvio_ms"] / 1000
             if self._rnd.random() >= p:
