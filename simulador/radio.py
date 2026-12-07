@@ -32,8 +32,13 @@ Reenvio (4.3), como o QoS 1 do MQTT: alertas C4 e mensagens com "sos" que se per
 enviados de novo, até tentativas_max vezes no total, cada nova tentativa reenvio_ms depois da
 anterior. Posição de rotina nunca é reenviada. A cópia entregue leva "tentativas".
 
+Escolha do nó (4.4): a tag manda ao nó da área onde ACHA que está (posição medida). Só troca de
+nó quando passa margem_handover_m além da fronteira da área atual; perto da divisa, o erro de
+medição faria a tag ir e voltar a cada passo. Cada troca fica em radio.trocas.
+
 Feito:  4.1 perda por distância e obstáculos · 4.2 atraso · 4.3 reenvio de alertas e SOS
-Falta:  4.4 escolha do nó e handover · 4.5 falhas forçadas
+        4.4 escolha do nó e handover
+Falta:  4.5 falhas forçadas
 """
 import heapq
 import itertools
@@ -55,6 +60,9 @@ class Radio:
         self._obst = {}                        # cache de obstáculos entre duas células
         self.enlace = {}                       # id da tag -> (nó, âncora (x, y), margem em dB) (tela)
         self.perdidas = []                     # (t, x, y) de mensagens perdidas no último segundo (tela)
+        self._area = {z["area"]: z for z in planta.zonas if "area" in z}   # retângulo de cada área
+        self.no_de = {}                        # id da tag -> nó que ela está usando
+        self.trocas = []                       # (t, id da tag, nó antigo, nó novo): cada handover
         self._fila = []                        # (chegada, ordem, mensagem): a caminho
         self._ordem = itertools.count()        # desempata chegadas iguais na ordem de envio
 
@@ -116,14 +124,32 @@ class Radio:
         return melhor
 
     # ---------- caminhos ----------
-    def _no_de(self, m):
-        """Nó da área onde a tag acha que está (pela posição medida)."""
-        return self._no_da_area.get(self._planta.zona_de(m["x"], m["y"])["area"])
+    def _no_de(self, m, t):
+        """4.4: nó da área onde a tag acha que está, com margem para não trocar à toa."""
+        x, y, id = m["x"], m["y"], m["id"]
+        area = self._planta.zona_de(x, y)["area"]
+        atual = self.no_de.get(id)
+        if area is None or (atual is not None and self.nos[atual]["area"] == area):
+            return atual
+        if atual is not None and self._fora_da_area(x, y, self.nos[atual]["area"]) <= self._cfg["margem_handover_m"]:
+            return atual
+        novo = self._no_da_area.get(area)
+        if atual is not None:
+            self.trocas.append((t, id, atual, novo))
+        self.no_de[id] = novo
+        return novo
+
+    def _fora_da_area(self, x, y, area):
+        """Quantos metros o ponto está fora do retângulo da área (0 se está dentro)."""
+        z = self._area[area]
+        dx = max(z["x"] - x, 0.0, x - (z["x"] + z["w"]))
+        dy = max(z["y"] - y, 0.0, y - (z["y"] + z["h"]))
+        return math.hypot(dx, dy)
 
     def _telemetria(self, m, t):
         x, y = m["x"], m["y"]
         self._pos[m["id"]], self._tipo[m["id"]] = (x, y), m["tipo"]
-        no = self._no_de(m)
+        no = self._no_de(m, t)
         if no is not None:
             p, ancora, margem = self._melhor_ancora(x, y, self.nos[no]["area"])
             self.enlace[m["id"]] = (no, ancora, margem)

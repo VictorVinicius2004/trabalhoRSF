@@ -42,6 +42,7 @@ RADIO = {
     "atraso_var_ms": 5.0,         # desvio do atraso (normal, nunca negativo)
     "tentativas_max": 3,          # 4.3: alerta ou SOS perdido é enviado até 3 vezes (QoS 1)
     "reenvio_ms": 20.0,           # espera antes de cada nova tentativa
+    "margem_handover_m": 1.0,     # 4.4: só troca de nó 1 m depois da fronteira da área
     "p2p_mostra_perda_m": 10.0,   # só para a tela: perdas P2P entre tags mais perto que isso viram X
 }
 

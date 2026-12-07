@@ -194,5 +194,54 @@ class TestReenvio(unittest.TestCase):
         self.assertEqual(perdas.count(0.2), 3)             # alerta: 3 tentativas
 
 
+def travessia(r, semente=7, erro=0.15, y=12.0, x0=2.0, x1=38.0, vel=2.5, hz=10):
+    """Uma empilhadeira atravessando o corredor principal de A até C, com erro de medição."""
+    rnd = random.Random(semente)
+    n = int((x1 - x0) / vel * hz)
+    nos = []
+    for k in range(n + 1):
+        x = x0 + (x1 - x0) * k / n
+        m = msg("emp-01", "empilhadeira", x=x + rnd.gauss(0, erro), y=y + rnd.gauss(0, erro), t=k / hz, seq=k)
+        r.entregar([m], k / hz)
+        nos.append(r.no_de["emp-01"])
+    return nos
+
+
+class TestHandover(unittest.TestCase):
+    """4.4: a tag usa o nó da área onde acha que está e troca com margem."""
+
+    def test_atravessando_de_a_ate_c_troca_duas_vezes(self):
+        """Pronto quando da 4.4."""
+        r = radio()
+        nos = travessia(r)
+        self.assertEqual(nos[0], "no-A")
+        self.assertEqual(nos[-1], "no-C")
+        self.assertEqual([(de, para) for _, _, de, para in r.trocas], [("no-A", "no-B"), ("no-B", "no-C")])
+
+    def test_troca_so_depois_da_margem(self):
+        r = radio()
+        travessia(r, erro=0.0)
+        t_ab = r.trocas[0][0]
+        x_na_troca = 2.0 + 2.5 * t_ab                        # posição quando trocou
+        self.assertGreater(x_na_troca, 12.0 + RADIO["margem_handover_m"])
+        self.assertLess(x_na_troca, 12.0 + RADIO["margem_handover_m"] + 0.3)
+
+    def test_sem_margem_o_erro_faz_ir_e_voltar(self):
+        """Por que a margem existe: parada na divisa, sem margem a tag troca de nó várias vezes."""
+        sem, com = radio(margem_handover_m=0.0), radio()
+        rnd = random.Random(3)
+        for k in range(100):
+            for r in (sem, com):
+                r.entregar([msg("ped-01", x=12.0 + rnd.gauss(0, 0.15), y=12.0, t=k / 10, seq=k)], k / 10)
+        self.assertGreater(len(sem.trocas), 5)
+        self.assertEqual(len(com.trocas), 0)
+
+    def test_mensagem_vai_ao_no_em_uso(self):
+        r = radio()
+        r.entregar([msg(x=11.0, y=12.0)], 0.0)
+        self.assertEqual(destinos(r.entregar([msg(x=12.5, y=12.0, seq=1)], 0.1)), ["no-A"])   # ainda na margem
+        self.assertEqual(destinos(r.entregar([msg(x=13.5, y=12.0, seq=2)], 0.2)), ["no-B"])
+
+
 if __name__ == "__main__":
     unittest.main()
