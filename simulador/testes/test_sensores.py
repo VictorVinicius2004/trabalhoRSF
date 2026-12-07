@@ -222,15 +222,17 @@ class TestSOS(unittest.TestCase):
         self.assertEqual(s.medir([a], 0), [])
 
     def test_sos_do_ped03_chega_ao_no_c(self):
-        """Pronto quando da 3.4 (o que a tecla S faz com o ped-03 selecionado)."""
-        sim = Simulacao(1)
+        """Pronto quando da 3.4 (o que a tecla S faz com o ped-03 selecionado no tanque)."""
+        roteiro = {"agentes": [{"id": "ped-03", "tipo": "pedestre", "funcao": "manutencao",
+                                "inicio": "tanque", "tarefas": []}]}
+        sim = Simulacao(1, roteiro)
         no_c = next(n for n in sim.nos if n.area == "C")
         recebidas = []
         no_c.processar = lambda msgs, t: (recebidas.extend(msgs), ([], []))[1]
         sim.rodar(5)
         sim.sensores.apertar_sos("ped-03")
         sim.passo()
-        sos = [m for m in recebidas if m.get("sos")]
+        sos = [m for m in recebidas if m.get("sos") and m["destino"] == "no-C"]
         self.assertEqual([m["id"] for m in sos], ["ped-03"])
         self.assertAlmostEqual(sos[0]["ts"], 5.0)
 

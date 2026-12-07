@@ -7,9 +7,10 @@ esta mesma classe, então a janela mostra exatamente o que os testes medem.
 Um passo, na ordem (entre parênteses, o nível):
     agentes andam (2)           agente.passo(dt)
     tags medem (3)              sensores.medir(mundo, t)          -> mensagens C3
-    rádio entrega (4)           radio.entregar(msgs, t)           -> mensagens que chegaram
+    rádio entrega (4)           radio.entregar(msgs, t)           -> mensagens que chegaram, com destino
     decisores decidem (5)       colisao.decidir / no.processar    -> alertas C4 e eventos C5
     servidor grava (6)          servidor.gravar(evento)
+    rádio entrega (4)           radio.entregar(alertas, t)        -> alertas que chegaram ao alvo
     atuadores agem (3)          sensores.atuar(mundo, alertas)
     métricas observam (8)       metricas.observar(...)
 
@@ -49,7 +50,7 @@ class Simulacao:
         self.eventos_roteiro = sorted((roteiro or {}).get("eventos", []))
         # cada nível tem o próprio sorteio: mexer no rádio não muda o caminho das pessoas
         self.sensores = Sensores(SENSORES, self._sorteio("sensores"))
-        self.radio = Radio(self.planta, RADIO, self._sorteio("radio"))
+        self.radio = Radio(self.planta, {**RADIO, "dt": self.dt}, self._sorteio("radio"))
         self.colisao = Colisao(COLISAO)
         self.nos = [NoBorda(n, self.planta, BORDA) for n in self.planta.nos()]
         self.servidor = Servidor(SERVIDOR)
@@ -73,15 +74,19 @@ class Simulacao:
         for ag in self.mundo:
             ag.passo(dt)
         msgs = self.sensores.medir(self.mundo, t)
-        chegaram = self.radio.entregar(msgs, t)
+        entregues = self.radio.entregar(msgs, t)
+        chegaram = [m for m in entregues if m.get("tipo") != "alerta"]   # cada uma com "destino"
         alertas = self.colisao.decidir(chegaram, t)
         for no in self.nos:
             a, eventos = no.processar(chegaram, t)
             alertas += a
             for ev in eventos:
                 self.servidor.gravar(ev)
-        self.sensores.atuar(self.mundo, alertas)
-        self.alertas = alertas
+        # os alertas também passam pelo rádio até o atuador (chega só o que o rádio entrega)
+        entregues += self.radio.entregar(alertas, t)
+        recebidos = [m for m in entregues if m.get("tipo") == "alerta"]
+        self.sensores.atuar(self.mundo, recebidos)
+        self.alertas = recebidos
         self.metricas.observar(self, msgs, chegaram, alertas)
         self.passos += 1
         self.t = self.passos * dt

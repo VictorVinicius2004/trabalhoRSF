@@ -1,0 +1,125 @@
+"""Testes do nível 4 (radio.py). Rodar de dentro de simulador/:
+
+    uv run python -m unittest discover -s testes -v
+"""
+import math
+import os
+import random
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from config import RADIO  # noqa: E402
+from planta import Planta  # noqa: E402
+from radio import Radio  # noqa: E402
+
+PLANTA = Planta()
+
+
+def radio(semente=1, **cfg):
+    return Radio(PLANTA, {**RADIO, "dt": 0.1, **cfg}, random.Random(semente))
+
+
+def msg(id="ped-01", tipo="pedestre", x=6.0, y=20.0, t=0.0, seq=0, **extra):
+    return {"id": id, "tipo": tipo, "seq": seq, "ts": t, "x": x, "y": y, "vel": 0.0, "bateria": 90.0, **extra}
+
+
+def alerta(alvo, origem, estado="ligado", acao="sinal", motivo="colisao"):
+    return {"tipo": "alerta", "estado": estado, "alvo": alvo, "com": [], "motivo": motivo,
+            "acao": acao, "origem": origem, "ts": 0.0}
+
+
+def destinos(entregues):
+    return sorted(m["destino"] for m in entregues)
+
+
+class TestModeloDePerda(unittest.TestCase):
+    """4.1: a perda sobe com a distância, e mais quando há estantes no caminho."""
+
+    def test_curva_sobe_com_a_distancia(self):
+        r = radio()
+        for k in (0, 1, 2):
+            curva = [r.perda(d, k) for d in range(1, 41)]
+            self.assertEqual(curva, sorted(curva), k)
+            self.assertLess(curva[0], 0.01)
+
+    def test_estante_aumenta_a_perda(self):
+        r = radio()
+        for d in (10, 15, 20, 30):
+            self.assertLess(r.perda(d, 0), r.perda(d, 1))
+            self.assertLess(r.perda(d, 1), r.perda(d, 2))
+
+    def test_margem_zero_perde_metade(self):
+        r = radio()
+        self.assertAlmostEqual(r._perda_margem(0.0), 0.5)
+
+    def test_obstaculos_no_galpao(self):
+        r = radio()
+        self.assertEqual(r.obstaculos(2, 12, 30, 12), 0)          # ao longo do corredor principal
+        self.assertGreaterEqual(r.obstaculos(15.5, 5, 24.5, 5), 2)  # de um corredor de estoque ao outro
+
+    def test_ancora_em_cima_da_estante_nao_conta_a_propria(self):
+        r = radio()
+        x, y = next((x, y) for id, x, y in PLANTA.ancoras() if id == "anc-06")
+        self.assertEqual(r.obstaculos(x, y + 2.0, x, y), 0)
+
+    def test_sorteio_segue_o_modelo(self):
+        r = radio(sensibilidade_dbm=-73.0)              # tudo fica perto da sensibilidade
+        p, m = r._enlace(10.0, 12.0, 20.0, 12.0)
+        perdidas = sum(not r._transmite({"id": "x"}, "y", p, 0.0) for _ in range(5000))
+        self.assertAlmostEqual(perdidas / 5000, p, delta=0.03)
+        self.assertGreater(p, 0.1)
+
+
+class TestCaminhos(unittest.TestCase):
+    def test_telemetria_vai_ao_no_da_area(self):
+        r = radio()
+        for x, no in ((6.0, "no-A"), (22.0, "no-B"), (36.0, "no-C")):
+            self.assertEqual(destinos(r.entregar([msg(x=x, y=12.0)], 0.0)), [no])
+
+    def test_empilhadeira_recebe_p2p_e_a_propria_tag(self):
+        r = radio()
+        r.entregar([msg("emp-01", "empilhadeira", x=10.0, y=12.0)], 0.0)
+        entregues = r.entregar([msg("emp-01", "empilhadeira", x=10.0, y=12.0, seq=1),
+                                msg("ped-01", x=11.0, y=12.0)], 0.1)
+        por_msg = {(m["id"], m["destino"]) for m in entregues}
+        self.assertIn(("emp-01", "emp-01"), por_msg)    # a própria tag, sem rádio
+        self.assertIn(("ped-01", "emp-01"), por_msg)    # P2P a 1 m: chega
+        self.assertIn(("ped-01", "no-A"), por_msg)
+
+    def test_p2p_atras_das_estantes_perde_mais(self):
+        """O cruzamento cego também é cego para o rádio."""
+        r = radio()
+        livre = r._enlace(10.0, 12.0, 19.0, 12.0)[0]    # 9 m pelo corredor principal
+        cego = r._enlace(15.5, 5.0, 24.5, 5.0)[0]       # 9 m atravessando estantes
+        self.assertLess(livre, 0.01)
+        self.assertGreater(cego, 0.2)
+
+    def test_alerta_local_sempre_chega(self):
+        r = radio(sensibilidade_dbm=0.0)                # rádio que perde tudo
+        self.assertEqual(destinos(r.entregar([alerta("emp-01", "emp-01", acao="frear")], 0.0)), ["emp-01"])
+
+    def test_alerta_do_no_vai_pelas_ancoras(self):
+        r = radio()
+        r.entregar([msg("ped-01", x=6.0, y=20.0)], 0.0)
+        self.assertEqual(destinos(r.entregar([alerta("ped-01", "no-A")], 0.1)), ["ped-01"])
+        surdo = radio(sensibilidade_dbm=0.0)
+        surdo.entregar([msg("ped-01", x=6.0, y=20.0)], 0.0)
+        self.assertEqual(surdo.entregar([alerta("ped-01", "no-A")], 0.1), [])
+
+    def test_nao_le_a_posicao_real(self):
+        """O rádio só tem a planta e as mensagens: não recebe o mundo."""
+        r = radio()
+        self.assertFalse(any("mundo" in k for k in vars(r)))
+
+    def test_guarda_enlace_para_a_tela(self):
+        r = radio()
+        r.entregar([msg("ped-01", x=6.0, y=20.0)], 0.0)
+        no, ancora, margem = r.enlace["ped-01"]
+        self.assertEqual(no, "no-A")
+        self.assertGreater(margem, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

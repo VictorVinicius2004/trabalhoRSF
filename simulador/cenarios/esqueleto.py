@@ -3,9 +3,9 @@
 #     uv run cenarios/esqueleto.py
 import math, os, random, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import CONFIG, SENSORES, RADIO, COLISAO
+from config import CONFIG, SENSORES, COLISAO
 
-C = {**CONFIG, **SENSORES, **RADIO, **COLISAO}
+C = {**CONFIG, **SENSORES, **COLISAO, "perda_pacote": 0.05}   # o esqueleto usa a perda fixa antiga
 
 random.seed(C["semente"])
 

@@ -29,9 +29,16 @@ SENSORES = {
     "tempo_reacao_s": 1.0,   # Parte 4, provisório: pedestre leva 1 s para reagir ao alerta (3.5)
 }
 
-# Nível 4: rede sem fio (radio.py, frente A)
+# Nível 4: rede sem fio (radio.py, frente A). Modelo log-distância; todos provisórios, Parte 1 decide.
+# Com estes números: ~1% de perda a 20 m sem obstáculo, ~27% a 40 m, ~38% a 10 m com 2 estantes.
 RADIO = {
-    "perda_pacote": 0.05,    # Parte 1 decide (5% dos pacotes somem)
+    "pl0_db": 48.0,               # perda a 1 m (UWB canal 5, 6,5 GHz, espaço livre)
+    "expoente_n": 2.5,            # ~2 em espaço aberto, mais em galpão com metal
+    "perda_prateleira_db": 8.0,   # cada estante ou parede atravessada
+    "potencia_tx_dbm": -10.0,
+    "sensibilidade_dbm": -100.0,
+    "largura_db": 2.0,            # quão de repente a perda sobe perto da sensibilidade
+    "p2p_mostra_perda_m": 10.0,   # só para a tela: perdas P2P entre tags mais perto que isso viram X
 }
 
 # Nível 5: decisor de colisão P2P (colisao.py, frente B)
