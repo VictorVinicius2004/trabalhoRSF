@@ -35,11 +35,13 @@ from servidor import Servidor
 
 
 class Simulacao:
-    def __init__(self, semente=CONFIG["semente"], roteiro=None, sistema=True):
+    def __init__(self, semente=CONFIG["semente"], roteiro=None, sistema=True, perda_extra=None):
         """roteiro: dicionário ROTEIRO de um arquivo de cenarios/ (veja carregar_cenario).
         Sem ele, usa as tarefas sorteadas de config.AGENTES.
         sistema=False: a rede funciona, mas nenhum alerta chega aos atuadores (8.2). É o
-        "sem o sistema" dos testes: mostra que o cenário é perigoso de verdade."""
+        "sem o sistema" dos testes: mostra que o cenário é perigoso de verdade.
+        perda_extra: troca a perda extra do rádio (4.5) nesta execução; é o que as VARIACOES
+        do teste 5 mudam."""
         self.semente = semente
         self.dt = CONFIG["dt"]
         self.t, self.passos = 0.0, 0
@@ -53,6 +55,8 @@ class Simulacao:
         # cada nível tem o próprio sorteio: mexer no rádio não muda o caminho das pessoas
         self.sensores = Sensores(SENSORES, self._sorteio("sensores"))
         self.radio = Radio(self.planta, {**RADIO, "dt": self.dt}, self._sorteio("radio"))
+        if perda_extra is not None:
+            self.radio.perda_extra = perda_extra
         self.colisao = Colisao(COLISAO)
         self.nos = [NoBorda(n, self.planta, BORDA) for n in self.planta.nos()]
         self.servidor = Servidor(SERVIDOR)
@@ -117,15 +121,23 @@ def carregar_cenario(nome):
     return importlib.import_module(f"cenarios.{nome}").ROTEIRO
 
 
+def duracao_cenario(nome, padrao=60.0):
+    """O DURACAO_S de cenarios/<nome>.py, se houver."""
+    return getattr(importlib.import_module(f"cenarios.{nome}"), "DURACAO_S", padrao)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Roda a simulação sem janela.")
     ap.add_argument("--semente", type=int, default=CONFIG["semente"])
-    ap.add_argument("--segundos", type=float, default=60)
+    ap.add_argument("--segundos", type=float, help="padrão: DURACAO_S do cenário, ou 60")
     ap.add_argument("--cenario", help="roteiro fixo de cenarios/, ex. cruzamento_cego")
     ap.add_argument("--sem-sistema", action="store_true", help="nenhum alerta chega aos atuadores")
+    ap.add_argument("--perda-extra", type=float, help="perda extra do rádio, ex. 0.3 (teste 5)")
     a = ap.parse_args()
-    sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None, sistema=not a.sem_sistema)
-    sim.rodar(a.segundos)
+    sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None,
+                    sistema=not a.sem_sistema, perda_extra=a.perda_extra)
+    segundos = a.segundos or (duracao_cenario(a.cenario) if a.cenario else 60.0)
+    sim.rodar(segundos)
     print(f"semente {a.semente} · {sim.t:.1f} s · {sim.passos} passos · assinatura {sim.assinatura()}")
     for ag in sim.mundo:
         print(f"  {ag.id}  ({ag.x:5.1f}, {ag.y:5.1f})  {ag.vel:3.1f} m/s  {ag.estado}")
