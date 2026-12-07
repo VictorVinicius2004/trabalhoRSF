@@ -35,9 +35,11 @@ from servidor import Servidor
 
 
 class Simulacao:
-    def __init__(self, semente=CONFIG["semente"], roteiro=None):
+    def __init__(self, semente=CONFIG["semente"], roteiro=None, sistema=True):
         """roteiro: dicionário ROTEIRO de um arquivo de cenarios/ (veja carregar_cenario).
-        Sem ele, usa as tarefas sorteadas de config.AGENTES."""
+        Sem ele, usa as tarefas sorteadas de config.AGENTES.
+        sistema=False: a rede funciona, mas nenhum alerta chega aos atuadores (8.2). É o
+        "sem o sistema" dos testes: mostra que o cenário é perigoso de verdade."""
         self.semente = semente
         self.dt = CONFIG["dt"]
         self.t, self.passos = 0.0, 0
@@ -55,6 +57,7 @@ class Simulacao:
         self.nos = [NoBorda(n, self.planta, BORDA) for n in self.planta.nos()]
         self.servidor = Servidor(SERVIDOR)
         self.metricas = Metricas()
+        self.sistema = sistema
         self.alertas = []                      # alertas do último passo (a tela pode ler)
 
     def _sorteio(self, nivel):
@@ -91,7 +94,7 @@ class Simulacao:
                     no.confirmar(ev, bool(gravou))
         # os alertas também passam pelo rádio até o atuador (chega só o que o rádio entrega)
         entregues += self.radio.entregar(alertas, t)
-        recebidos = [m for m in entregues if m.get("tipo") == "alerta"]
+        recebidos = [m for m in entregues if m.get("tipo") == "alerta"] if self.sistema else []
         self.sensores.atuar(self.mundo, recebidos)
         self.alertas = recebidos
         self.metricas.observar(self, msgs, chegaram, alertas)
@@ -119,8 +122,9 @@ def main():
     ap.add_argument("--semente", type=int, default=CONFIG["semente"])
     ap.add_argument("--segundos", type=float, default=60)
     ap.add_argument("--cenario", help="roteiro fixo de cenarios/, ex. cruzamento_cego")
+    ap.add_argument("--sem-sistema", action="store_true", help="nenhum alerta chega aos atuadores")
     a = ap.parse_args()
-    sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None)
+    sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None, sistema=not a.sem_sistema)
     sim.rodar(a.segundos)
     print(f"semente {a.semente} · {sim.t:.1f} s · {sim.passos} passos · assinatura {sim.assinatura()}")
     for ag in sim.mundo:

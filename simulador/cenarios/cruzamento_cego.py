@@ -8,6 +8,8 @@ Com os dois desatentos e sem o sistema, eles chegam juntos aos ~10,9 s: a menor 
 real fica em ~0,2 m, e só ficam à vista um do outro uns 0,8 s antes, a ~1,9 m.
 A hora de partida do pedestre (5,5 s) é o que acerta o encontro.
 
+É o roteiro do teste 1 (cenarios/teste1_cruzamento.py).
+
 Rodar:  uv run simulador_2d.py --cenario cruzamento_cego
         uv run sim.py --cenario cruzamento_cego --segundos 30
 
