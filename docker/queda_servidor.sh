@@ -50,7 +50,7 @@ done
 
 echo "== o que está no banco"
 resumo=$($DC exec -T servidor uv run --no-sync servidor.py --resumo)
-echo "$resumo" | grep -v "^banco "
+echo "$resumo" | grep -v -e "^banco " -e "^tipos "
 for no in no-A no-B no-C; do
   nb=$(echo "$resumo" | grep "^banco $no " | awk '{print $3}')
   if [ "${nb:-0}" = "${gerou[$no]}" ]; then
@@ -59,6 +59,22 @@ for no in no-A no-B no-C; do
     echo "  FALHOU $no: ${gerou[$no]} gerados, ${nb:-0} no banco"; falhas=$((falhas + 1))
   fi
 done
+
+# a mesma rodada em memória (sem containers) tem de gerar os mesmos tipos de evento; se um nó
+# ficou surdo, aparece aqui (ex. sem_sinal no lugar de uma colisão)
+esperado=$(cd ../simulador && uv run python -c "
+from sim import Simulacao, carregar_cenario, duracao_cenario
+s = Simulacao(roteiro=carregar_cenario('$CENARIO')); s.rodar(duracao_cenario('$CENARIO'))
+print(' '.join(sorted(e['evento'] for e in s.servidor.eventos)))")
+obtido=$(echo "$resumo" | grep "^tipos " | cut -d' ' -f2-)
+if [ "$esperado" = "$obtido" ]; then
+  echo "  ok     mesmos eventos da simulação em memória: $esperado"
+else
+  echo "  FALHOU eventos diferentes da simulação em memória"
+  echo "         memória:    $esperado"
+  echo "         containers: $obtido"
+  falhas=$((falhas + 1))
+fi
 
 if [ $falhas -eq 0 ]; then echo "== 7.3 pronta: alertas acima com (servidor fora), e as filas esvaziaram no banco"
 else echo "== $falhas falha(s). Logs: $DC logs servidor borda-a borda-b borda-c"; fi

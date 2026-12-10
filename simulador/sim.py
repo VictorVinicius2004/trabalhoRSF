@@ -64,9 +64,11 @@ class Simulacao:
         self._colisoes = 0                     # quantos eventos de colisão já foram para os nós
         self.remoto = None
         if mqtt:                               # 7.3: nós e servidor nos containers
-            from servicos import Remoto, SemServidor
+            from servicos import NoRemoto, Remoto, SemServidor
             self.remoto = Remoto(self.planta)
-            self.nos, self._no_por_id, self.servidor = [], {}, SemServidor()
+            # as métricas só precisam do id dos nós; eventos e banco ficam nos containers
+            self.nos = [NoRemoto(n["id"]) for n in self.planta.nos()]
+            self._no_por_id, self.servidor = {}, SemServidor()
         else:
             cfg = {k: v for k, v in BARRAMENTO.items() if k != "brokers"}
             self.barramento = novo_barramento(**cfg)        # C7: em memória ou MQTT (7.2)
@@ -114,7 +116,7 @@ class Simulacao:
         self._colisoes = len(self.colisao.eventos)
         if self.remoto:                                 # 7.3: as regras rodam nos containers
             alertas += self.remoto.passo(chegaram, t)
-        for no in self.nos:
+        for no in ([] if self.remoto else self.nos):
             a, eventos = no.processar(chegaram, t)
             alertas += a
             for ev in eventos:

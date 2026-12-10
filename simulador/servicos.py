@@ -191,7 +191,8 @@ def resumo(banco):
     print("  por nó:   " + ", ".join(f"{k} {v}" for k, v in sorted(por_no.items())))
     print("  por tipo: " + ", ".join(f"{k} {v}" for k, v in sorted(por_tipo.items())))
     for no, n in sorted(por_no.items()):
-        print(f"banco {no} {n}")                      # linha para o script conferir
+        print(f"banco {no} {n}")                      # linhas para o script conferir
+    print("tipos " + " ".join(sorted(tipo for _, tipo in linhas)))
 
 
 def main_servidor():
@@ -237,6 +238,12 @@ class Remoto:
                 bus.publicar(f"galpao/{area}/relogio", {"t": round(t, 6)})
         alertas, self.chegaram = self.chegaram, []
         return alertas
+
+
+class NoRemoto:
+    """Só o id do nó (as métricas contam as mensagens que chegaram a algum nó)."""
+    def __init__(self, id):
+        self.id, self.contador = id, 0
 
 
 class SemServidor:

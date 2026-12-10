@@ -72,7 +72,9 @@ class BarramentoMQTT:
         self.assinaturas = []
         self.espera_s = espera_s
         self.chegou = queue.Queue()              # (tópico, payload) na ordem em que chegaram
-        self.id = f"rsf-{os.getpid()}-{next(_CLIENTES)}"
+        # nome único no broker: em containers diferentes o pid se repete, e dois clientes com o
+        # mesmo nome se derrubam um ao outro (o broker só aceita um)
+        self.id = f"rsf-{socket.gethostname()}-{os.getpid()}-{next(_CLIENTES)}-{os.urandom(3).hex()}"
         self.marca_topico = f"rsf/marca/{self.id}"
         self.marcas = 0
         self.pendente = False                    # publicou algo que ainda não voltou
@@ -80,7 +82,11 @@ class BarramentoMQTT:
         self.em_lote = False
         conectou = threading.Event()
         c = self.cliente = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.id)
-        c.on_connect = lambda *_: conectou.set()
+
+        def ao_conectar(*_):                     # também ao religar: o broker esqueceu as assinaturas
+            c.subscribe([("galpao/#", 1), (self.marca_topico, 1)])
+            conectou.set()
+        c.on_connect = ao_conectar
         c.on_message = lambda _c, _u, m: self.chegou.put((m.topic, m.payload))
         c.connect(host, porta)
         c.loop_start()
@@ -91,7 +97,6 @@ class BarramentoMQTT:
             c.socket().setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)   # até 40 ms
         except (AttributeError, OSError):
             pass
-        c.subscribe([("galpao/#", 1), (self.marca_topico, 1)])
         self.pendente = True
         self.drenar()                            # espera a assinatura valer
 
