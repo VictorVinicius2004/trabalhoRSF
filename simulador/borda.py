@@ -25,8 +25,10 @@ import itertools
 import json
 import os
 import queue
+import socket
 import threading
 import time
+from contextlib import contextmanager, nullcontext
 
 ZONAS = ("restrita", "confinado")   # zonas com regra
 MSGS_PARA_ENTRAR = 2                # 5.3: mensagens seguidas do mesmo lado para mudar de lado
@@ -40,6 +42,9 @@ class Barramento:
 
     def assinar(self, topico, funcao):
         self.assinaturas.append((topico, funcao))
+
+    def lote(self):
+        return nullcontext()          # em memória a entrega já é na hora
 
     def publicar(self, topico, msg):
         for padrao, funcao in self.assinaturas:
@@ -70,6 +75,7 @@ class BarramentoMQTT:
         self.marcas = 0
         self.pendente = False                    # publicou algo que ainda não voltou
         self.drenando = False
+        self.em_lote = False
         conectou = threading.Event()
         c = self.cliente = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.id)
         c.on_connect = lambda *_: conectou.set()
@@ -79,6 +85,10 @@ class BarramentoMQTT:
         if not conectou.wait(espera_s):
             c.loop_stop()
             raise ConnectionError(f"sem resposta do broker MQTT em {host}:{porta}")
+        try:                                     # sem isso, cada mensagem pequena pode esperar
+            c.socket().setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)   # até 40 ms
+        except (AttributeError, OSError):
+            pass
         c.subscribe([("galpao/#", 1), (self.marca_topico, 1)])
         self.pendente = True
         self.drenar()                            # espera a assinatura valer
@@ -90,8 +100,20 @@ class BarramentoMQTT:
         qos = 0 if topico.endswith("/posicao") else 1
         self.cliente.publish(topico, json.dumps(msg), qos=qos)
         self.pendente = True
-        if not self.drenando:                    # quem recebe também pode publicar (ex. handover):
-            self.drenar()                        # isso sai na próxima volta do laço abaixo
+        if not self.drenando and not self.em_lote:   # quem recebe também pode publicar (ex. handover):
+            self.drenar()                            # isso sai na próxima volta do laço abaixo
+
+    @contextmanager
+    def lote(self):
+        """Publica várias mensagens e espera a volta pelo broker uma vez só, no fim.
+        O nó usa isso para as posições de um passo: uma volta por passo, não uma por mensagem."""
+        self.em_lote = True
+        try:
+            yield
+        finally:
+            self.em_lote = False
+        if self.pendente and not self.drenando:
+            self.drenar()
 
     def drenar(self):
         """Entrega o que chegou do broker até a marca voltar, e repete enquanto houver
@@ -173,9 +195,10 @@ class NoBorda:
         """As mensagens que o rádio entregou a este nó viram publicações no barramento.
         Depois aplica as regras e devolve os alertas e a fila de eventos para o servidor."""
         self.t = t
-        for m in msgs:
-            if m.get("destino") == self.id:
-                self.barramento.publicar(f"galpao/{self.area}/tag/{m['id']}/posicao", m)
+        with self.barramento.lote():                   # 7.2: uma volta pelo broker por passo
+            for m in msgs:
+                if m.get("destino") == self.id:
+                    self.barramento.publicar(f"galpao/{self.area}/tag/{m['id']}/posicao", m)
         return self.regras(), list(self.fila)
 
     def receber_posicao(self, topico, m):
