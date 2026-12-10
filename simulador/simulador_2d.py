@@ -21,6 +21,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--semente", type=int, default=CONFIG["semente"])
     ap.add_argument("--cenario", help="roteiro fixo de cenarios/, ex. cruzamento_cego")
+    ap.add_argument("--sem-sistema", action="store_true", help="nenhum alerta chega aos atuadores")
+    ap.add_argument("--perda-extra", type=float, help="perda extra do rádio, ex. 0.3 (teste 5)")
     ap.add_argument("--velocidade", type=float, default=1.0)
     ap.add_argument("--segundos", type=float, default=0, help="para depois de N segundos simulados (0 = não para)")
     ap.add_argument("--gravar", metavar="PASTA", help="salva um quadro PNG a cada 0,5 s simulado, sem abrir janela")
@@ -33,7 +35,8 @@ def main():
     from sim import Simulacao, carregar_cenario
     from tela import Tela
 
-    sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None)
+    sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None,
+                    sistema=not a.sem_sistema, perda_extra=a.perda_extra)
     tela = Tela(sim.planta)
     tela.radio = sim.radio
     relogio = pygame.time.Clock()

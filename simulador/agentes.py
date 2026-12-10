@@ -43,10 +43,13 @@ def tarefas_pedestre(planta, rnd, cfg, funcao):
 
 
 def tarefas_roteiro(tarefas, espera_padrao):
-    """Tarefas fixas de um roteiro, na ordem. Cada uma é um lugar ("estoque_06") ou um par
-    (lugar, segundos de trabalho lá). Acabada a lista, o agente para onde está."""
+    """Tarefas fixas de um roteiro, na ordem. Cada uma é um lugar ("estoque_06"), um ponto em
+    metros ([30.0, 12.0], sempre em lista) ou um par (lugar ou ponto, segundos de trabalho lá).
+    Acabada a lista, o agente para onde está."""
     for t in tarefas:
-        lugar, espera = (t, espera_padrao) if isinstance(t, str) else t
+        lugar, espera = t if isinstance(t, tuple) else (t, espera_padrao)
+        if isinstance(lugar, list):
+            lugar = tuple(lugar)                 # ponto: (x, y)
         yield [lugar], espera, "trabalhando"
 
 
@@ -153,7 +156,7 @@ class Agente:
         livres = [p for p in possiveis if p not in ocupados and p != self.destino] or possiveis
         destino = self._rnd.choice(livres)
         self.destino = destino
-        lx, ly = self._planta.lugar(destino)
+        lx, ly = destino if isinstance(destino, tuple) else self._planta.lugar(destino)
         for _ in range(0 if self._exato else 10):   # não param todos exatamente no mesmo ponto
             px, py = lx + self._rnd.uniform(-0.6, 0.6), ly + self._rnd.uniform(-0.6, 0.6)
             if self._planta.livre(px, py, self.tipo):
@@ -309,7 +312,8 @@ def criar_agentes_roteiro(planta, roteiro, cfg, semente):
     "atentos" (padrão o de config.AGENTES), "vel_max" (padrão o do tipo em config.AGENTES),
     "espera_s" (tempo em cada tarefa sem tempo próprio; padrão 10),
     "bateria" (% inicial da tag; padrão sorteado entre 70 e 100).
-    "inicio" e cada tarefa são nomes de lugar do mapa; uma tarefa também pode ser (lugar, segundos).
+    "inicio" e cada tarefa são nomes de lugar do mapa ou pontos em metros, sempre em lista
+    ([2.0, 12.0]); uma tarefa também pode ser (lugar ou ponto, segundos).
     """
     rnd = random.Random(semente)
     mundo = []
@@ -317,7 +321,7 @@ def criar_agentes_roteiro(planta, roteiro, cfg, semente):
         c = dict(cfg[a["tipo"]], variacao=0)
         if "vel_max" in a:
             c["vel_max"] = a["vel_max"]
-        x, y = planta.lugar(a["inicio"])
+        x, y = a["inicio"] if isinstance(a["inicio"], list) else planta.lugar(a["inicio"])
         funcao = a.get("funcao", "separador") if a["tipo"] == "pedestre" else None
         mundo.append(Agente(a["id"], a["tipo"], planta, mundo, x, y, c, a.get("atentos", cfg["atentos"]),
                             tarefas_roteiro(a["tarefas"], a.get("espera_s", 10.0)), rnd, funcao,
