@@ -9,8 +9,9 @@ Contrato com o sim.py:
     no.processar(msgs, t) -> (alertas C4, eventos C5 ainda não confirmados pelo servidor)
     no.confirmar(evento, gravou)                   o servidor gravou? então o evento sai da fila
 
-Barramento (C7): as mesmas duas funções do MQTT, para a 7.2 trocar só por dentro delas.
+Barramento (C7): as mesmas duas funções do MQTT.
     publicar(topico, msg)      assinar(topico, funcao)      funcao(topico, msg)
+    novo_barramento(tipo, host, porta)   "memoria" (Barramento) ou "mqtt" (BarramentoMQTT, 7.2)
     tópicos: galpao/<area>/tag/<id>/posicao · galpao/<area>/evento/<tipo>
              galpao/<area>/handover · galpao/config/versao
 
@@ -18,8 +19,14 @@ Como os alertas funcionam: a cada passo o nó monta a lista do que DEVERIA estar
 (ex. ped-05 com "invasao"). O que entrou na lista liga (alerta + evento); o que saiu desliga.
 
 Feito: 5.2 barramento e estado das tags · 5.3 zonas · 5.4 SOS e falhas · 5.5 fila offline
-       5.6 configuração com versão (C6) · 5.7 handover
+       5.6 configuração com versão (C6) · 5.7 handover · 7.2 barramento sobre MQTT
 """
+import itertools
+import json
+import os
+import queue
+import threading
+import time
 
 ZONAS = ("restrita", "confinado")   # zonas com regra
 MSGS_PARA_ENTRAR = 2                # 5.3: mensagens seguidas do mesmo lado para mudar de lado
@@ -40,6 +47,96 @@ class Barramento:
                 funcao(topico, msg)
 
 
+_CLIENTES = itertools.count(1)
+
+
+class BarramentoMQTT:
+    """7.2: o mesmo barramento, mas as mensagens passam por um broker Mosquitto de verdade,
+    em JSON. Posição vai com QoS 0 (a próxima chega em 100 ms); evento, handover e configuração
+    vão com QoS 1 (chegam pelo menos uma vez).
+
+    Para os nós continuarem iguais, publicar() só volta depois que a mensagem fez a volta pelo
+    broker e já foi entregue a quem assinou, como no Barramento em memória. Para saber que
+    "voltou tudo", o barramento manda uma marca num tópico só seu: o broker entrega na ordem,
+    então quando a marca chega, tudo o que foi publicado antes dela já chegou."""
+
+    def __init__(self, host="localhost", porta=1883, espera_s=2.0):
+        import paho.mqtt.client as mqtt          # só quem usa MQTT precisa do paho-mqtt
+        self.assinaturas = []
+        self.espera_s = espera_s
+        self.chegou = queue.Queue()              # (tópico, payload) na ordem em que chegaram
+        self.id = f"rsf-{os.getpid()}-{next(_CLIENTES)}"
+        self.marca_topico = f"rsf/marca/{self.id}"
+        self.marcas = 0
+        self.pendente = False                    # publicou algo que ainda não voltou
+        self.drenando = False
+        conectou = threading.Event()
+        c = self.cliente = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.id)
+        c.on_connect = lambda *_: conectou.set()
+        c.on_message = lambda _c, _u, m: self.chegou.put((m.topic, m.payload))
+        c.connect(host, porta)
+        c.loop_start()
+        if not conectou.wait(espera_s):
+            c.loop_stop()
+            raise ConnectionError(f"sem resposta do broker MQTT em {host}:{porta}")
+        c.subscribe([("galpao/#", 1), (self.marca_topico, 1)])
+        self.pendente = True
+        self.drenar()                            # espera a assinatura valer
+
+    def assinar(self, topico, funcao):
+        self.assinaturas.append((topico, funcao))
+
+    def publicar(self, topico, msg):
+        qos = 0 if topico.endswith("/posicao") else 1
+        self.cliente.publish(topico, json.dumps(msg), qos=qos)
+        self.pendente = True
+        if not self.drenando:                    # quem recebe também pode publicar (ex. handover):
+            self.drenar()                        # isso sai na próxima volta do laço abaixo
+
+    def drenar(self):
+        """Entrega o que chegou do broker até a marca voltar, e repete enquanto houver
+        publicação nova feita por quem recebeu."""
+        self.drenando = True
+        try:
+            while self.pendente:
+                self.pendente = False
+                self.marcas += 1
+                marca = str(self.marcas).encode()
+                self.cliente.publish(self.marca_topico, marca, qos=1)
+                limite = time.monotonic() + self.espera_s
+                while True:
+                    try:
+                        topico, payload = self.chegou.get(timeout=max(0.0, limite - time.monotonic()))
+                    except queue.Empty:
+                        raise TimeoutError("o broker MQTT não devolveu as mensagens a tempo") from None
+                    if topico == self.marca_topico:
+                        if payload == marca:
+                            break
+                        continue
+                    msg = json.loads(payload)
+                    for padrao, funcao in self.assinaturas:
+                        if casa(padrao, topico):
+                            funcao(topico, msg)
+        finally:
+            self.drenando = False
+
+    def fechar(self):
+        self.cliente.loop_stop()
+        self.cliente.disconnect()
+
+
+def novo_barramento(tipo=None, host="localhost", porta=1883):
+    """Escolhe o barramento. A variável de ambiente RSF_BARRAMENTO (memoria|mqtt), se existir,
+    vale mais que o config.py; RSF_MQTT_HOST e RSF_MQTT_PORTA trocam o endereço do broker."""
+    tipo = os.environ.get("RSF_BARRAMENTO") or tipo or "memoria"
+    if tipo == "memoria":
+        return Barramento()
+    if tipo == "mqtt":
+        return BarramentoMQTT(os.environ.get("RSF_MQTT_HOST", host),
+                              int(os.environ.get("RSF_MQTT_PORTA", porta)))
+    raise ValueError(f"barramento desconhecido: {tipo!r} (use 'memoria' ou 'mqtt')")
+
+
 def casa(padrao, topico):
     """casa("galpao/A/tag/+/posicao", "galpao/A/tag/ped-01/posicao") -> True"""
     p, t = padrao.split("/"), topico.split("/")
@@ -50,7 +147,7 @@ class NoBorda:
     def __init__(self, info, planta, cfg, barramento=None):
         self.id, self.area = info["id"], info["area"]
         self.planta, self.cfg = planta, dict(cfg)
-        self.barramento = barramento or Barramento()
+        self.barramento = barramento or novo_barramento()
         self.t = 0.0
         self.tags = {}         # id -> {"msg", "hora", "zonas", "em": {zona: hora de entrada}, "contra"}
         self.saiu = {}         # 5.7: id -> seq da mensagem em que a tag passou para outro nó

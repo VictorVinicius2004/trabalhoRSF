@@ -24,9 +24,9 @@ import importlib
 import random
 
 from agentes import criar_agentes, criar_agentes_roteiro
-from borda import Barramento, NoBorda
+from borda import NoBorda, novo_barramento
 from colisao import Colisao
-from config import AGENTES, BORDA, COLISAO, CONFIG, METRICAS, RADIO, SENSORES, SERVIDOR
+from config import AGENTES, BARRAMENTO, BORDA, COLISAO, CONFIG, METRICAS, RADIO, SENSORES, SERVIDOR
 from metricas import Metricas
 from planta import Planta
 from radio import Radio
@@ -58,7 +58,7 @@ class Simulacao:
         if perda_extra is not None:
             self.radio.perda_extra = perda_extra
         self.colisao = Colisao(COLISAO)
-        self.barramento = Barramento()         # C7: o "broker" em memória que os nós dividem
+        self.barramento = novo_barramento(**BARRAMENTO)   # C7: em memória ou MQTT (7.2)
         self.nos = [NoBorda(n, self.planta, BORDA, self.barramento) for n in self.planta.nos()]
         self._no_por_id = {no.id: no for no in self.nos}
         self._colisoes = 0                     # quantos eventos de colisão já foram para os nós

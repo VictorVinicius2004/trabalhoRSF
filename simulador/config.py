@@ -64,6 +64,13 @@ BORDA = {
     "amostra_s": 5.0,              # 6.1: o nó manda ao servidor uma posição por tag a cada 5 s (mapa de calor)
 }
 
+# Nível 7: por onde as mensagens passam (borda.novo_barramento)
+BARRAMENTO = {
+    "tipo": "memoria",             # "memoria" (padrão, sem Docker) ou "mqtt" (7.2: precisa do Mosquitto)
+    "host": "localhost",           # no-a do docker/docker-compose.yml
+    "porta": 1883,
+}
+
 # Nível 6: servidor e banco (servidor.py, frente B)
 SERVIDOR = {
     "banco": ":memory:",           # ou um arquivo, ex. "resultados/teste3.db"

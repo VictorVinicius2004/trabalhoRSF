@@ -9,6 +9,10 @@ Pronto quando (plano):
     5.5 com a ligação cortada por 60 s, todos os eventos chegam depois, na ordem, sem duplicado
     5.6 enviar a versão 7 e depois a 6 deixa o nó na 7, com a 6 registrada como ignorada
     5.7 uma empilhadeira atravessando de B para C não gera nenhum sem_sinal
+    7.2 tudo isso passa também com as mensagens indo pelo Mosquitto:
+
+    docker compose -f ../docker/docker-compose.yml up -d
+    RSF_BARRAMENTO=mqtt uv run python -m unittest testes.test_borda -v
 """
 import os
 import sys
@@ -17,7 +21,8 @@ import unittest
 PASTA = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PASTA)
 
-from borda import Barramento, NoBorda, casa  # noqa: E402
+from borda import NoBorda, casa  # noqa: E402
+from borda import novo_barramento as Barramento  # noqa: E402  (memória ou MQTT, 7.2)
 from config import BORDA  # noqa: E402
 from planta import Planta  # noqa: E402
 from sim import Simulacao, carregar_cenario  # noqa: E402
