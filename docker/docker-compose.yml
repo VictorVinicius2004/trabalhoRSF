@@ -1,0 +1,34 @@
+# Nível 7 · MQTT de verdade (tarefa 7.1): um broker Mosquitto por nó de borda, ligados por bridges.
+#
+#   no-a  <-- bridge -->  no-b  <-- bridge -->  no-c        (em linha, como as áreas do galpão)
+#
+# Pela bridge passam só handover, heartbeat e configuração. Posições e eventos ficam no broker
+# da própria área. Portas no seu computador: A = 1883, B = 1884, C = 1885.
+#
+# Subir:   docker compose -f docker/docker-compose.yml up -d
+# Testar:  bash docker/testar_bridges.sh
+# Descer:  docker compose -f docker/docker-compose.yml down
+
+services:
+  no-a:
+    image: eclipse-mosquitto:2
+    container_name: rsf-no-a
+    ports: ["1883:1883"]
+    volumes:
+      - ./mosquitto/no_a.conf:/mosquitto/config/mosquitto.conf:ro
+    depends_on: [no-b]
+
+  no-b:
+    image: eclipse-mosquitto:2
+    container_name: rsf-no-b
+    ports: ["1884:1883"]
+    volumes:
+      - ./mosquitto/no_b.conf:/mosquitto/config/mosquitto.conf:ro
+    depends_on: [no-c]
+
+  no-c:
+    image: eclipse-mosquitto:2
+    container_name: rsf-no-c
+    ports: ["1885:1883"]
+    volumes:
+      - ./mosquitto/no_c.conf:/mosquitto/config/mosquitto.conf:ro
