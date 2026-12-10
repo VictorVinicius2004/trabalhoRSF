@@ -29,6 +29,10 @@ COR["alerta"] = (216, 30, 20)
 COR["sinal_bom"] = (0, 150, 70)
 COR["sinal_fraco"] = (230, 150, 0)
 COR["branco"] = (255, 255, 255)
+# tipo de evento C5 -> texto curto no painel de eventos (6.4); a cor vem de MOTIVO quando existe
+NOME_EVENTO = {"acesso": "acesso", "invasao": "invasão", "confinado_tempo": "tempo NR-33",
+               "confinado_lotacao": "lotação", "sos": "SOS", "colisao": "colisão",
+               "sem_sinal": "sem sinal", "sinal_voltou": "sinal voltou", "bateria_baixa": "bateria baixa"}
 # motivo do alerta C4 -> (texto na tela, cor)
 MOTIVO = {
     "colisao": ("colisão", COR["alerta"]), "invasao": ("invasão", COR["alerta"]),
@@ -55,6 +59,9 @@ class Tela:
         self.selecionado = None            # id do agente escolhido com o mouse (tecla S: SOS)
         self.radio = None                  # o Radio da simulação (4.6); a tela só lê
         self.mostrar_radio = False         # tecla R: linhas tag -> nó e X nas perdas
+        self.servidor = None               # 6.4: o Servidor da simulação; a tela só lê o resumo()
+        self.mostrar_legenda = False       # tecla L: a legenda no lugar de nós e eventos
+        self._resumo = (None, None)        # (t, resumo): uma consulta ao banco por passo, não por quadro
         self._fundo = self._desenha_planta()
 
     @staticmethod
@@ -320,6 +327,66 @@ class Tela:
             y += e(19)
         y += e(10)
         pygame.draw.line(tela, COR["chao"], (x0, y - e(5)), (self.lm + lado - e(14), y - e(5)), e(1))
+        if self.servidor is not None and not self.mostrar_legenda:
+            self._painel_servidor(x0, y, t)
+        else:
+            self._legenda(x0, y)
+        rodape = "L: legenda   R: rádio   D: derruba/religa servidor" if self.servidor is not None \
+            else "R: rádio   D: derruba/religa servidor"
+        tela.blit(self.f_peq.render(rodape, True, COR["mudo"]), (x0, self.am + topo - e(74)))
+        tela.blit(self.f_peq.render("clique: escolhe pedestre   S: SOS", True, COR["mudo"]), (x0, self.am + topo - e(56)))
+        tela.blit(self.f_peq.render("espaço: pausa   1 2 4 8: velocidade", True, COR["mudo"]), (x0, self.am + topo - e(38)))
+        tela.blit(self.f_peq.render("C: mostra/esconde rotas   ESC: sai", True, COR["mudo"]), (x0, self.am + topo - e(20)))
+
+    def resumo(self, t):
+        """O resumo do servidor (6.3), consultado uma vez por passo da simulação."""
+        if self._resumo[0] != t:
+            self._resumo = (t, self.servidor.resumo(t))
+        return self._resumo[1]
+
+    def _painel_servidor(self, x0, y, t):
+        """6.4: o que o servidor sabe. Uma linha por nó (ligado ou sem contato, e a fila offline)
+        e os eventos gravados no banco, do mais novo para o mais velho. É aqui que quem assiste
+        ao vídeo confere que o evento do mapa foi registrado."""
+        e, tela = self.e, self.tela
+        r = self.resumo(t)
+        tela.blit(self.f_med.render("Nós", True, COR["tinta"]), (x0, y))
+        y += e(20)
+        for no, info in r["nos"].items():
+            cor = COR["sinal_bom"] if info["ligado"] else COR["mudo"]
+            pygame.draw.rect(tela, cor if info["ligado"] else COR["mudo"], (x0, y + e(2), e(10), e(10)),
+                             border_radius=e(2))
+            estado = "ligado" if info["ligado"] else "sem contato"
+            # sem contato o servidor não sabe a fila: só a vê de novo quando o cabo volta
+            fila = "fila ?" if not info["ligado"] else f"fila {info['fila']}" if info["fila"] else "fila vazia"
+            tela.blit(self.f_peq.render(f"{no}   {estado}", True, cor), (x0 + e(16), y))
+            tela.blit(self.f_peq.render(fila, True, COR["espera"] if info["fila"] and info["ligado"] else COR["mudo"]),
+                      (x0 + e(170), y))
+            y += e(18)
+        y += e(8)
+        tela.blit(self.f_med.render("Eventos no banco", True, COR["tinta"]), (x0, y))
+        y += e(20)
+        limite = self.am + self.topo - e(84)          # acima do rodapé
+        eventos = list(reversed(r["eventos"]))
+        if not eventos:
+            tela.blit(self.f_peq.render("nenhum ainda", True, COR["mudo"]), (x0, y))
+        for ev in eventos:
+            if y + e(16) > limite:
+                break
+            m, s = divmod(int(ev["ts"]), 60)
+            nome = NOME_EVENTO.get(ev["evento"], ev["evento"])
+            if ev["evento"] == "acesso":
+                nome = "entrou" if ev.get("detalhe") == "entrada" else "saiu"
+            cor = MOTIVO.get(ev["evento"], (None, COR["tinta"]))[1]
+            onde = ev.get("zona") or f"área {ev.get('area')}"
+            tela.blit(self.f_peq.render(f"{m:02d}:{s:02d}", True, COR["mudo"]), (x0, y))
+            tela.blit(self.f_peq.render(nome, True, cor), (x0 + e(40), y))
+            tela.blit(self.f_peq.render(f"{', '.join(ev['ids'])} · {onde}"[:30], True, COR["tinta"]),
+                      (x0 + e(130), y))
+            y += e(17)
+
+    def _legenda(self, x0, y):
+        e, tela = self.e, self.tela
         itens = [("q", "corredor", "corredor"), ("q", "passarela", "passarela"),
                  ("q", "faixa", "cruzamento"), ("q", "doca", "doca"),
                  ("q", "palete", "prateleira"), ("c", "conferente", "conferente"),
@@ -346,7 +413,3 @@ class Tela:
             else:
                 pygame.draw.circle(tela, COR[chave], (cx + e(7), cy + e(7)), e(7), e(2))
             tela.blit(self.f_peq.render(texto, True, COR["tinta"]), (cx + e(20), cy))
-        tela.blit(self.f_peq.render("R: rádio   D: derruba/religa servidor", True, COR["mudo"]), (x0, self.am + topo - e(74)))
-        tela.blit(self.f_peq.render("clique: escolhe pedestre   S: SOS", True, COR["mudo"]), (x0, self.am + topo - e(56)))
-        tela.blit(self.f_peq.render("espaço: pausa   1 2 4 8: velocidade", True, COR["mudo"]), (x0, self.am + topo - e(38)))
-        tela.blit(self.f_peq.render("C: mostra/esconde rotas   ESC: sai", True, COR["mudo"]), (x0, self.am + topo - e(20)))

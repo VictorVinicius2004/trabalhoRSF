@@ -9,6 +9,7 @@ Roteiro:    uv run simulador_2d.py --cenario cruzamento_cego      (roteiro fixo 
 Teclas:     espaço pausa · 1, 2, 4, 8 velocidade · C mostra/esconde as rotas · ESC sai
             clique escolhe um pedestre · S aperta o SOS dele · P dá/tira a permissão da zona restrita
             D derruba/religa o servidor (corta o cabo de todos os nós) · R mostra/esconde o rádio
+            L troca o painel de nós e eventos pela legenda
 Gravar:     uv run simulador_2d.py --segundos 120 --gravar quadros   (salva 1 imagem a cada 0,5 s)
 """
 import argparse
@@ -39,6 +40,7 @@ def main():
                     sistema=not a.sem_sistema, perda_extra=a.perda_extra)
     tela = Tela(sim.planta)
     tela.radio = sim.radio
+    tela.servidor = sim.servidor           # 6.4: nós e eventos no painel
     relogio = pygame.time.Clock()
     acumulado, pausado, vel = 0.0, False, a.velocidade
 
@@ -60,6 +62,8 @@ def main():
                     (sim.radio.religar if sim.radio.cortados else sim.radio.cortar)("servidor")
                 elif ev.key == pygame.K_SPACE:
                     pausado = not pausado
+                elif ev.key == pygame.K_l:
+                    tela.mostrar_legenda = not tela.mostrar_legenda
                 elif ev.key == pygame.K_c:
                     tela.mostrar_rotas = not tela.mostrar_rotas
                 elif ev.unicode in "1248" and ev.unicode:

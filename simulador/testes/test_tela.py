@@ -84,5 +84,71 @@ class TestRadioNaTela(unittest.TestCase):
         self.assertEqual(cor, VERMELHO)
 
 
+class TestPainelAtraso(unittest.TestCase):
+    """6.4, pronto quando: um evento aparece no painel menos de 1 s depois de acontecer no mapa.
+    O painel mostra o resumo() do servidor (6.3), então basta medir quando o evento entra nele.
+    Não precisa de pygame."""
+
+    def atrasos(self, cenario, segundos):
+        sim = Simulacao(1, carregar_cenario(cenario))
+        visto = {}
+        while sim.t < segundos - 1e-9:
+            sim.passo()
+            for ev in sim.servidor.resumo(sim.t)["eventos"]:
+                visto.setdefault(ev["id_evento"], sim.t - ev["ts"])
+        return visto
+
+    def test_teste3_cada_evento_em_menos_de_1_s(self):
+        atrasos = self.atrasos("teste3_nr33", 135)
+        self.assertGreaterEqual(len(atrasos), 4)            # entrada, invasão, tempo, SOS
+        self.assertLess(max(atrasos.values()), 1.0)
+
+    def test_teste1_colisao_em_menos_de_1_s(self):
+        atrasos = self.atrasos("teste1_cruzamento", 20)
+        self.assertTrue(atrasos)
+        self.assertLess(max(atrasos.values()), 1.0)
+
+
+@unittest.skipIf(Tela is None, "pygame não instalado")
+class TestPainel(unittest.TestCase):
+    """6.4: nós e eventos no painel da direita."""
+
+    def tela_em(self, cenario, segundos):
+        sim = Simulacao(1, carregar_cenario(cenario))
+        sim.rodar(segundos)
+        tela = Tela(sim.planta, escala=1.0)
+        tela.radio, tela.servidor = sim.radio, sim.servidor
+        return sim, tela
+
+    def test_desenha_nos_e_eventos(self):
+        sim, tela = self.tela_em("teste3_nr33", 131)
+        tela.desenha(sim.mundo, sim.t, 1.0, False)
+        self.assertEqual(len(tela.resumo(sim.t)["eventos"]), 4)
+
+    def test_le_o_banco_uma_vez_por_passo(self):
+        sim, tela = self.tela_em("teste3_nr33", 10)
+        chamadas = []
+        resumo = sim.servidor.resumo
+        sim.servidor.resumo = lambda t: (chamadas.append(t), resumo(t))[1]
+        for _ in range(5):                                  # 5 quadros no mesmo passo
+            tela.desenha(sim.mundo, sim.t, 1.0, False)
+        self.assertEqual(len(chamadas), 1)
+
+    def test_no_sem_contato_fica_cinza(self):
+        sim, tela = self.tela_em("teste4_offline", 40)
+        tela.desenha(sim.mundo, sim.t, 1.0, False)
+        self.assertFalse(any(n["ligado"] for n in tela.resumo(sim.t)["nos"].values()))
+
+    def test_tecla_l_mostra_a_legenda(self):
+        sim, tela = self.tela_em("teste3_nr33", 5)
+        tela.mostrar_legenda = True
+        tela.desenha(sim.mundo, sim.t, 1.0, False)
+
+    def test_sem_servidor_mostra_a_legenda(self):
+        sim, tela = self.tela_em("teste3_nr33", 5)
+        tela.servidor = None
+        tela.desenha(sim.mundo, sim.t, 1.0, False)
+
+
 if __name__ == "__main__":
     unittest.main()
