@@ -165,6 +165,36 @@ class TestDecisor(unittest.TestCase):
         self.assertLess(tempos[int(0.95 * len(tempos))], 1.0)
 
 
+class TestIncerteza(unittest.TestCase):
+    """O decisor só conta como aproximação o que passa da incerteza da velocidade (RF04)."""
+
+    @staticmethod
+    def pontos(n, vx=1.0, ruido=0.0, semente=1, dt=0.1):
+        import random
+        r = random.Random(semente)
+        return [{"ts": k * dt, "x": vx * k * dt + r.gauss(0, ruido), "y": r.gauss(0, ruido)} for k in range(n)]
+
+    def test_reta_limpa_tem_desvio_zero(self):
+        from colisao import _velocidade_e_desvio
+        vx, vy, desvio = _velocidade_e_desvio(self.pontos(20))
+        self.assertAlmostEqual(vx, 1.0)
+        self.assertAlmostEqual(desvio, 0.0)
+
+    def test_poucos_pontos_tem_desvio_maior(self):
+        from colisao import _velocidade_e_desvio
+        poucos = [_velocidade_e_desvio(self.pontos(6, ruido=0.15, semente=s))[2] for s in range(1, 30)]
+        muitos = [_velocidade_e_desvio(self.pontos(20, ruido=0.15, semente=s))[2] for s in range(1, 30)]
+        self.assertGreater(sum(poucos) / len(poucos), 3 * sum(muitos) / len(muitos))
+
+    def test_rota_paralela_sem_falso_alarme(self):
+        """O teste 2 inteiro, em 10 sementes: nenhum alerta de colisão."""
+        from cenarios import teste2_paralelo as T
+        for semente in range(1, 11):
+            sim = Simulacao(semente, T.ROTEIRO)
+            sim.rodar(T.DURACAO_S)
+            self.assertEqual(sim.colisao.ligados, [], f"semente {semente}")
+
+
 class TestCruzamentoCego(unittest.TestCase):
     """O roteiro cruzamento_cego (base dos testes 1 e 5) pela simulação inteira, com rádio."""
 

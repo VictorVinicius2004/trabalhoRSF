@@ -3,7 +3,8 @@
 Cada empilhadeira decide sozinha, sem depender do nó. A cada passo:
     1. Guarda as mensagens dos últimos 2 s de cada tag que ela ouviu.
     2. Estima a velocidade de cada tag.
-    3. Prevê os próximos 3 s: risco = vão ficar a menos de 2 m E estão se aproximando.
+    3. Prevê os próximos 3 s: risco = vão ficar a menos de 2 m E estão se aproximando de
+       verdade (mais rápido que V_APROX mais K_INCERTEZA vezes a incerteza da velocidade).
     4. Se há risco: "frear" para a empilhadeira e "sinal" para o pedestre.
     5. O alerta fica ligado pelo menos 1 s depois do último risco.
 
@@ -17,6 +18,7 @@ import time
 REFORCOS_DESLIGA = 2   # quantas vezes repetir o "desligado" para o pedestre
 DT_MIN_VEL_S = 0.5     # menos que isso de histórico: velocidade = 0
 V_APROX = 0.3          # m/s: abaixo disso, não estão se aproximando
+K_INCERTEZA = 2.5      # quantos desvios da velocidade estimada a aproximação precisa passar
 
 
 class Colisao:
@@ -52,13 +54,29 @@ class Colisao:
         while m["ts"] - h[0]["ts"] > self._cfg["janela_vel_s"] + 1e-9:
             h.pop(0)
 
+    def _reta(self, emp, id):
+        """(vx, vy, desvio) da tag, calculado uma vez enquanto o histórico não muda."""
+        h = self._hist[emp][id]
+        chave = (emp, id, len(h), h[-1]["ts"], h[0]["ts"])
+        cache = self.__dict__.setdefault("_retas", {})
+        if chave not in cache:
+            if len(cache) > 4096:
+                cache.clear()
+            cache[chave] = _velocidade_e_desvio(h)
+        return cache[chave]
+
     def estado(self, emp, id, t):
         """(x, y, vx, vy) de onde a tag deve estar agora."""
         h = self._hist[emp][id]
-        vx, vy = _velocidade(h)
+        vx, vy, _ = self._reta(emp, id)
         ult = h[-1]
         atraso = t - ult["ts"]
         return ult["x"] + vx * atraso, ult["y"] + vy * atraso, vx, vy
+
+    def incerteza(self, emp, id):
+        """Desvio provável da velocidade estimada da tag (m/s): grande com poucas medições ou
+        na arrancada, quando os pontos fogem da reta; pequeno com movimento firme."""
+        return self._reta(emp, id)[2]
 
     # ---------- previsão ----------
     def previsao(self, emp, outro, t):
@@ -70,9 +88,15 @@ class Colisao:
         return menor_distancia(px, py, vx, vy, self._cfg["horizonte_s"]), aprox
 
     def em_risco(self, emp, outro, t):
-        """A distância prevista se há risco; infinito se não há."""
+        """A distância prevista se há risco; infinito se não há.
+        Só conta como aproximação o que passa da incerteza da velocidade: no começo de um
+        movimento a reta tem poucos pontos e oscila, e duas pessoas lado a lado (RF04) pareciam
+        estar se aproximando só por causa do erro de medição."""
         dmin, aprox = self.previsao(emp, outro, t)
-        return (dmin if dmin < self._cfg["raio_critico_m"] and aprox > V_APROX else math.inf)
+        desvio = math.hypot(self.incerteza(emp, emp), self.incerteza(emp, outro))
+        if dmin < self._cfg["raio_critico_m"] and aprox > V_APROX + K_INCERTEZA * desvio:
+            return dmin
+        return math.inf
 
     # ---------- alertas ----------
     def _decidir_emp(self, emp, t):
@@ -144,16 +168,28 @@ class Colisao:
 
 def _velocidade(h):
     """Velocidade pela reta que passa mais perto dos pontos (mínimos quadrados)."""
+    return _velocidade_e_desvio(h)[:2]
+
+
+def _velocidade_e_desvio(h):
+    """(vx, vy, desvio): a velocidade pela reta dos mínimos quadrados e o desvio provável dela,
+    tirado de quanto os pontos se espalham em volta da reta (erro padrão da inclinação).
+    Com menos de 2 pontos ou menos de DT_MIN_VEL_S de histórico: velocidade 0, desvio 0.
+    Com 2 pontos (tag no ritmo lento) não dá para medir o espalhamento: desvio 0."""
     n = len(h)
     if n < 2 or h[-1]["ts"] - h[0]["ts"] < DT_MIN_VEL_S:
-        return 0.0, 0.0
+        return 0.0, 0.0, 0.0
     tm = sum(m["ts"] for m in h) / n
     xm = sum(m["x"] for m in h) / n
     ym = sum(m["y"] for m in h) / n
     stt = sum((m["ts"] - tm) ** 2 for m in h)
     vx = sum((m["ts"] - tm) * (m["x"] - xm) for m in h) / stt
     vy = sum((m["ts"] - tm) * (m["y"] - ym) for m in h) / stt
-    return vx, vy
+    if n == 2:
+        return vx, vy, 0.0
+    resto = sum((m["x"] - xm - vx * (m["ts"] - tm)) ** 2 + (m["y"] - ym - vy * (m["ts"] - tm)) ** 2 for m in h)
+    desvio = math.sqrt(resto / (2 * (n - 2)) / stt)      # por eixo, média dos dois
+    return vx, vy, desvio
 
 
 def menor_distancia(px, py, vx, vy, horizonte):

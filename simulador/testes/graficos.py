@@ -49,7 +49,9 @@ def tabela(arquivo):
             "menor_dist_pior_m": round(g.menor_dist_real_m.min(), 2),
             "falsos_alarmes": int(g.falsos_alarmes.sum()),
             "perda_pacotes_pct": round(100 * g.pacotes_perdidos.sum() / g.pacotes_enviados.sum(), 1),
-            "eventos_no_banco_pct": round(100 * g.eventos_no_banco.sum() / max(g.eventos_gerados.sum(), 1), 1),
+            # sem nenhum evento gerado (ex. teste 2) não há o que medir: célula vazia, não 0%
+            "eventos_no_banco_pct": (round(100 * g.eventos_no_banco.sum() / g.eventos_gerados.sum(), 1)
+                                     if g.eventos_gerados.sum() else None),
             "latencia_pior_ms": round(g.latencia_max_ms.max(), 3),
         })
     return linhas
