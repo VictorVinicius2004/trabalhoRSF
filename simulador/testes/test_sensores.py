@@ -377,10 +377,13 @@ class TestNaSimulacao(unittest.TestCase):
         self.assertNotEqual(medidas[0], medidas[2])
 
     def test_erro_nao_muda_o_movimento(self):
-        """O erro só existe na mensagem: as pessoas andam igual com ou sem ele."""
+        """O erro só existe na mensagem: as pessoas andam igual com ou sem ele.
+        Sem o decisor de colisão (5.1), que reage ao erro e pode frear num caso e não no outro."""
         a = Simulacao(3)
+        a.colisao.decidir = lambda msgs, t: []
         a.rodar(30)
         b = Simulacao(3)
+        b.colisao.decidir = lambda msgs, t: []
         b.sensores = Sensores({**SENSORES, "erro_posicao_m": 0.0, "erro_vel": 0.0}, random.Random(0))
         b.rodar(30)
         self.assertEqual(a.assinatura(), b.assinatura())

@@ -14,10 +14,17 @@ from sim import Simulacao, carregar_cenario  # noqa: E402
 ROTEIRO = carregar_cenario("cruzamento_cego")
 
 
+def sem_sistema(sim):
+    """Desliga o decisor de colisão (5.1): estes testes olham o roteiro sozinho, sem freio."""
+    sim.colisao.decidir = lambda msgs, t: []
+    return sim
+
+
 def encontro(semente, roteiro=ROTEIRO, segundos=20):
     """Roda o roteiro e devolve a menor distância real, quando e onde, e a distância no
-    primeiro instante em que os dois ficam à vista um do outro (sem estante entre eles)."""
-    sim = Simulacao(semente, roteiro)
+    primeiro instante em que os dois ficam à vista um do outro (sem estante entre eles).
+    Sem o sistema: é o encontro que o decisor de colisão precisa evitar."""
+    sim = sem_sistema(Simulacao(semente, roteiro))
     emp, ped = sim.mundo
     menor, quando, onde, viu_a = math.inf, None, None, None
     while sim.t < segundos:
@@ -41,7 +48,7 @@ class TestRoteiro(unittest.TestCase):
     def test_mesmo_movimento_em_todas_as_sementes(self):
         assinaturas = set()
         for semente in range(1, 51):
-            sim = Simulacao(semente, ROTEIRO)
+            sim = sem_sistema(Simulacao(semente, ROTEIRO))   # com o freio, o ruído muda tudo
             sim.rodar(15)
             assinaturas.add(sim.assinatura())
         self.assertEqual(len(assinaturas), 1)
