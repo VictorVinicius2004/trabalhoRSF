@@ -24,7 +24,7 @@ import importlib
 import random
 
 from agentes import criar_agentes, criar_agentes_roteiro
-from borda import NoBorda
+from borda import Barramento, NoBorda
 from colisao import Colisao
 from config import AGENTES, BORDA, COLISAO, CONFIG, RADIO, SENSORES, SERVIDOR
 from metricas import Metricas
@@ -52,7 +52,10 @@ class Simulacao:
         self.sensores = Sensores(SENSORES, self._sorteio("sensores"))
         self.radio = Radio(self.planta, {**RADIO, "dt": self.dt}, self._sorteio("radio"))
         self.colisao = Colisao(COLISAO)
-        self.nos = [NoBorda(n, self.planta, BORDA) for n in self.planta.nos()]
+        self.barramento = Barramento()         # C7: o "broker" em memória que os nós dividem
+        self.nos = [NoBorda(n, self.planta, BORDA, self.barramento) for n in self.planta.nos()]
+        self._no_por_id = {no.id: no for no in self.nos}
+        self._colisoes = 0                     # quantos eventos de colisão já foram para os nós
         self.servidor = Servidor(SERVIDOR)
         self.metricas = Metricas()
         self.alertas = []                      # alertas do último passo (a tela pode ler)
@@ -80,6 +83,12 @@ class Simulacao:
         entregues = self.radio.entregar(msgs, t)
         chegaram = [m for m in entregues if m.get("tipo") != "alerta"]   # cada uma com "destino"
         alertas = self.colisao.decidir(chegaram, t)
+        # 5.1: cada colisão evitada vai, só para registro, ao nó que a empilhadeira está usando
+        for ev in self.colisao.eventos[self._colisoes:]:
+            no = self._no_por_id.get(self.radio.no_de.get(ev["origem"]))
+            if no is not None:
+                no.registrar_colisao(ev)
+        self._colisoes = len(self.colisao.eventos)
         for no in self.nos:
             a, eventos = no.processar(chegaram, t)
             alertas += a
