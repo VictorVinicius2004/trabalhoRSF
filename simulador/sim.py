@@ -26,7 +26,7 @@ import random
 from agentes import criar_agentes, criar_agentes_roteiro
 from borda import Barramento, NoBorda
 from colisao import Colisao
-from config import AGENTES, BORDA, COLISAO, CONFIG, RADIO, SENSORES, SERVIDOR
+from config import AGENTES, BORDA, COLISAO, CONFIG, METRICAS, RADIO, SENSORES, SERVIDOR
 from metricas import Metricas
 from planta import Planta
 from radio import Radio
@@ -64,7 +64,7 @@ class Simulacao:
         self._colisoes = 0                     # quantos eventos de colisão já foram para os nós
         self.servidor = Servidor(SERVIDOR, self.barramento)
         self.servidor.enviar_config("inicio", 0.0)    # 6.2: a configuração inicial vai aos nós
-        self.metricas = Metricas()
+        self.metricas = Metricas(METRICAS)
         self.sistema = sistema
         self.alertas = []                      # alertas do último passo (a tela pode ler)
 
