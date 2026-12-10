@@ -9,6 +9,8 @@ Contrato com o sim.py:
     servidor.enviar_config(autor, t)            publica a configuração (C6) com versão nova
     servidor.resumo(t)            -> dicionário com o que o painel mostra (t = hora atual)
 
+Rodar sozinho (7.3, em container):   uv run servidor.py        (e --resumo para ver o banco)
+
 Feito: 6.1 SQLite e gravar() · 6.2 origem da configuração · 6.3 resumo para o painel
 Toda a SQL fica neste arquivo: trocar de banco mexe só aqui.
 """
@@ -16,12 +18,12 @@ import json
 import sqlite3
 
 TABELAS = """
-CREATE TABLE eventos (id_evento TEXT PRIMARY KEY, evento TEXT, area TEXT, zona TEXT,
+CREATE TABLE IF NOT EXISTS eventos (id_evento TEXT PRIMARY KEY, evento TEXT, area TEXT, zona TEXT,
                       ids TEXT, ts REAL, vel REAL, detalhe TEXT);
-CREATE TABLE acessos_confinado (id_evento TEXT PRIMARY KEY, tag TEXT, tipo TEXT, ts REAL);
-CREATE TABLE falhas (id_evento TEXT PRIMARY KEY, tipo TEXT, tag TEXT, ts REAL, detalhe TEXT);
-CREATE TABLE auditoria_config (versao INTEGER PRIMARY KEY, autor TEXT, ts REAL, config TEXT);
-CREATE TABLE amostras_posicao (tag TEXT, ts REAL, x REAL, y REAL);
+CREATE TABLE IF NOT EXISTS acessos_confinado (id_evento TEXT PRIMARY KEY, tag TEXT, tipo TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS falhas (id_evento TEXT PRIMARY KEY, tipo TEXT, tag TEXT, ts REAL, detalhe TEXT);
+CREATE TABLE IF NOT EXISTS auditoria_config (versao INTEGER PRIMARY KEY, autor TEXT, ts REAL, config TEXT);
+CREATE TABLE IF NOT EXISTS amostras_posicao (tag TEXT, ts REAL, x REAL, y REAL);
 """
 FALHAS = ("sem_sinal", "sinal_voltou", "bateria_baixa")
 NO_VIVO_S = 2.0      # sem batimento por mais que isso, o painel mostra o nó desligado
@@ -109,3 +111,8 @@ class Servidor:
                     for no, b in sorted(self.nos.items())},
             "versao_config": self.versao,
         }
+
+
+if __name__ == "__main__":
+    from servicos import main_servidor
+    main_servidor()

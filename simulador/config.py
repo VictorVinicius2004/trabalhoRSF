@@ -69,6 +69,8 @@ BARRAMENTO = {
     "tipo": "memoria",             # "memoria" (padrão, sem Docker) ou "mqtt" (7.2: precisa do Mosquitto)
     "host": "localhost",           # no-a do docker/docker-compose.yml
     "porta": 1883,
+    # 7.3: um broker por área, como no docker/docker-compose.yml (sim.py --mqtt, servicos.py)
+    "brokers": {"A": "localhost:1883", "B": "localhost:1884", "C": "localhost:1885"},
 }
 
 # Nível 6: servidor e banco (servidor.py, frente B)

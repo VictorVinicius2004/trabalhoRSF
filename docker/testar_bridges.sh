@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 DC="docker compose -f docker-compose.yml"
 
 echo "== subindo os três brokers"
-$DC up -d || exit 1
+$DC up -d no-a no-b no-c || exit 1      # só os brokers (os nós da 7.3 ficam fora)
 for no in no-a no-b no-c; do                       # espera cada broker aceitar conexões
   for _ in $(seq 20); do
     $DC exec -T $no mosquitto_pub -t ping -m 1 2>/dev/null && break

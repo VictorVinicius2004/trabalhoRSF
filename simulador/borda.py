@@ -18,6 +18,8 @@ Barramento (C7): as mesmas duas funções do MQTT.
 Como os alertas funcionam: a cada passo o nó monta a lista do que DEVERIA estar ligado agora
 (ex. ped-05 com "invasao"). O que entrou na lista liga (alerta + evento); o que saiu desliga.
 
+Rodar sozinho (7.3, um por container):   uv run borda.py --area A
+
 Feito: 5.2 barramento e estado das tags · 5.3 zonas · 5.4 SOS e falhas · 5.5 fila offline
        5.6 configuração com versão (C6) · 5.7 handover · 7.2 barramento sobre MQTT
 """
@@ -131,16 +133,39 @@ class BarramentoMQTT:
                         topico, payload = self.chegou.get(timeout=max(0.0, limite - time.monotonic()))
                     except queue.Empty:
                         raise TimeoutError("o broker MQTT não devolveu as mensagens a tempo") from None
-                    if topico == self.marca_topico:
-                        if payload == marca:
-                            break
-                        continue
-                    msg = json.loads(payload)
-                    for padrao, funcao in self.assinaturas:
-                        if casa(padrao, topico):
-                            funcao(topico, msg)
+                    if topico == self.marca_topico and payload == marca:
+                        break
+                    self._entregar(topico, payload)
         finally:
             self.drenando = False
+
+    def _entregar(self, topico, payload):
+        if topico.startswith("rsf/marca/"):      # marca velha: já não interessa
+            return
+        msg = json.loads(payload)
+        for padrao, funcao in self.assinaturas:
+            if casa(padrao, topico):
+                funcao(topico, msg)
+
+    def receber(self, espera_s):
+        """7.3, para quem roda sozinho (nó e servidor em container): espera até espera_s por
+        alguma mensagem e entrega tudo o que já chegou."""
+        try:
+            item = self.chegou.get(timeout=espera_s)
+        except queue.Empty:
+            return
+        self.drenando = True
+        try:
+            while True:
+                self._entregar(*item)
+                try:
+                    item = self.chegou.get_nowait()
+                except queue.Empty:
+                    break
+        finally:
+            self.drenando = False
+        if self.pendente:
+            self.drenar()
 
     def fechar(self):
         self.cliente.loop_stop()
@@ -324,3 +349,8 @@ class NoBorda:
         """5.5: o evento só sai da fila quando o servidor confirma que gravou."""
         if gravou and ev in self.fila:
             self.fila.remove(ev)
+
+
+if __name__ == "__main__":
+    from servicos import main_no
+    main_no()

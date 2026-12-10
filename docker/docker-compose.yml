@@ -1,13 +1,20 @@
-# Nível 7 · MQTT de verdade (tarefa 7.1): um broker Mosquitto por nó de borda, ligados por bridges.
+# Nível 7 · MQTT de verdade: um broker Mosquitto por nó de borda, ligados por bridges (7.1),
+# e cada nó e o servidor rodando no seu container ao lado (7.3).
 #
 #   no-a  <-- bridge -->  no-b  <-- bridge -->  no-c        (em linha, como as áreas do galpão)
 #
 # Pela bridge passam só handover, heartbeat e configuração. Posições e eventos ficam no broker
 # da própria área. Portas no seu computador: A = 1883, B = 1884, C = 1885.
 #
-# Subir:   docker compose -f docker/docker-compose.yml up -d
-# Testar:  bash docker/testar_bridges.sh
+# Subir:   docker compose -f docker/docker-compose.yml up -d --build
+# Testar:  bash docker/testar_bridges.sh        (7.1: só os brokers)
+#          bash docker/queda_servidor.sh        (7.3: teste 4 com o servidor parado por 60 s)
 # Descer:  docker compose -f docker/docker-compose.yml down
+
+x-simulador: &simulador          # a imagem dos nós e do servidor (docker/Dockerfile)
+  build: {context: .., dockerfile: docker/Dockerfile}
+  image: rsf-simulador
+  restart: unless-stopped
 
 services:
   no-a:
@@ -32,3 +39,39 @@ services:
     ports: ["1885:1883"]
     volumes:
       - ./mosquitto/no_c.conf:/mosquitto/config/mosquitto.conf:ro
+
+  # 7.3: um nó de borda por área, ligado ao broker da área
+  borda-a:
+    <<: *simulador
+    container_name: rsf-borda-a
+    command: uv run --no-sync borda.py --area A
+    environment: {RSF_MQTT_HOST: no-a, RSF_MQTT_PORTA: "1883"}
+    depends_on: [no-a]
+
+  borda-b:
+    <<: *simulador
+    container_name: rsf-borda-b
+    command: uv run --no-sync borda.py --area B
+    environment: {RSF_MQTT_HOST: no-b, RSF_MQTT_PORTA: "1883"}
+    depends_on: [no-b]
+
+  borda-c:
+    <<: *simulador
+    container_name: rsf-borda-c
+    command: uv run --no-sync borda.py --area C
+    environment: {RSF_MQTT_HOST: no-c, RSF_MQTT_PORTA: "1883"}
+    depends_on: [no-c]
+
+  # 7.3: o servidor, ligado aos três brokers; o banco fica num volume e sobrevive à queda
+  servidor:
+    <<: *simulador
+    container_name: rsf-servidor
+    command: uv run --no-sync servidor.py
+    environment:
+      RSF_BROKERS: "A=no-a:1883,B=no-b:1883,C=no-c:1883"
+      RSF_BANCO: /dados/galpao.db
+    volumes: ["dados:/dados"]
+    depends_on: [no-a, no-b, no-c]
+
+volumes:
+  dados:

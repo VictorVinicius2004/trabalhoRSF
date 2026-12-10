@@ -35,13 +35,16 @@ from servidor import Servidor
 
 
 class Simulacao:
-    def __init__(self, semente=CONFIG["semente"], roteiro=None, sistema=True, perda_extra=None):
+    def __init__(self, semente=CONFIG["semente"], roteiro=None, sistema=True, perda_extra=None,
+                 mqtt=False):
         """roteiro: dicionário ROTEIRO de um arquivo de cenarios/ (veja carregar_cenario).
         Sem ele, usa as tarefas sorteadas de config.AGENTES.
         sistema=False: a rede funciona, mas nenhum alerta chega aos atuadores (8.2). É o
         "sem o sistema" dos testes: mostra que o cenário é perigoso de verdade.
         perda_extra: troca a perda extra do rádio (4.5) nesta execução; é o que as VARIACOES
-        do teste 5 mudam."""
+        do teste 5 mudam.
+        mqtt=True (7.3): os nós e o servidor não rodam aqui; são os containers do docker/, e o
+        simulador só publica as tags nos brokers e recebe os alertas de volta."""
         self.semente = semente
         self.dt = CONFIG["dt"]
         self.t, self.passos = 0.0, 0
@@ -58,12 +61,19 @@ class Simulacao:
         if perda_extra is not None:
             self.radio.perda_extra = perda_extra
         self.colisao = Colisao(COLISAO)
-        self.barramento = novo_barramento(**BARRAMENTO)   # C7: em memória ou MQTT (7.2)
-        self.nos = [NoBorda(n, self.planta, BORDA, self.barramento) for n in self.planta.nos()]
-        self._no_por_id = {no.id: no for no in self.nos}
         self._colisoes = 0                     # quantos eventos de colisão já foram para os nós
-        self.servidor = Servidor(SERVIDOR, self.barramento)
-        self.servidor.enviar_config("inicio", 0.0)    # 6.2: a configuração inicial vai aos nós
+        self.remoto = None
+        if mqtt:                               # 7.3: nós e servidor nos containers
+            from servicos import Remoto, SemServidor
+            self.remoto = Remoto(self.planta)
+            self.nos, self._no_por_id, self.servidor = [], {}, SemServidor()
+        else:
+            cfg = {k: v for k, v in BARRAMENTO.items() if k != "brokers"}
+            self.barramento = novo_barramento(**cfg)        # C7: em memória ou MQTT (7.2)
+            self.nos = [NoBorda(n, self.planta, BORDA, self.barramento) for n in self.planta.nos()]
+            self._no_por_id = {no.id: no for no in self.nos}
+            self.servidor = Servidor(SERVIDOR, self.barramento)
+            self.servidor.enviar_config("inicio", 0.0)    # 6.2: a configuração inicial vai aos nós
         self.metricas = Metricas(METRICAS)
         self.sistema = sistema
         self.alertas = []                      # alertas do último passo (a tela pode ler)
@@ -77,6 +87,8 @@ class Simulacao:
             _, tipo, alvo = self.eventos_roteiro.pop(0)
             if tipo == "sos":
                 self.sensores.apertar_sos(alvo)
+            elif self.remoto and alvo == "servidor":    # 7.3: quem derruba é o docker/queda_servidor.sh
+                continue
             elif tipo == "corta":                       # alvo: id de um nó ou "servidor"
                 self.radio.cortar(alvo)
             elif tipo == "religa":
@@ -93,10 +105,15 @@ class Simulacao:
         alertas = self.colisao.decidir(chegaram, t)
         # 5.1: cada colisão evitada vai, só para registro, ao nó que a empilhadeira está usando
         for ev in self.colisao.eventos[self._colisoes:]:
+            if self.remoto:
+                self.remoto.colisao(self.radio.no_de.get(ev["origem"]), ev)
+                continue
             no = self._no_por_id.get(self.radio.no_de.get(ev["origem"]))
             if no is not None:
                 no.registrar_colisao(ev)
         self._colisoes = len(self.colisao.eventos)
+        if self.remoto:                                 # 7.3: as regras rodam nos containers
+            alertas += self.remoto.passo(chegaram, t)
         for no in self.nos:
             a, eventos = no.processar(chegaram, t)
             alertas += a
@@ -139,6 +156,37 @@ def duracao_cenario(nome, padrao=60.0):
     return getattr(importlib.import_module(f"cenarios.{nome}"), "DURACAO_S", padrao)
 
 
+def rodar_tempo_real(sim, segundos, roteiro, avisar=None):
+    """7.3: um segundo de simulação por segundo de relógio, para a queda do servidor (60 s de
+    verdade) cair na hora certa. Mostra cada alerta que volta dos nós."""
+    import time
+    marcas = {tipo: t for t, tipo, alvo in (roteiro or {}).get("eventos", []) if alvo == "servidor"}
+    queda = (marcas.get("corta"), marcas.get("religa"))
+    if queda[0] is not None:
+        print(f"servidor fora dos {queda[0]:.0f} aos {queda[1]:.0f} s (docker/queda_servidor.sh)")
+    ligados, durante = set(), 0
+    inicio = time.monotonic()
+    if avisar:
+        open(avisar, "w").close()
+    while sim.t < segundos - 1e-9:
+        sim.passo()
+        for al in sim.alertas:
+            chave = (al["alvo"], al["motivo"], al["origem"])
+            if al["estado"] == "ligado" and chave not in ligados:
+                ligados.add(chave)
+                fora = queda[0] is not None and queda[0] <= sim.t <= queda[1]
+                durante += fora
+                print(f"{sim.t:6.1f} s  alerta {al['motivo']:<16} {al['alvo']:<7} de {al['origem']}"
+                      + ("   (servidor fora)" if fora else ""), flush=True)
+            elif al["estado"] == "desligado":
+                ligados.discard(chave)
+        espera = inicio + sim.t - time.monotonic()
+        if espera > 0:
+            time.sleep(espera)
+    if queda[0] is not None:
+        print(f"alertas que chegaram com o servidor fora: {durante}")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Roda a simulação sem janela.")
     ap.add_argument("--semente", type=int, default=CONFIG["semente"])
@@ -146,11 +194,18 @@ def main():
     ap.add_argument("--cenario", help="roteiro fixo de cenarios/, ex. cruzamento_cego")
     ap.add_argument("--sem-sistema", action="store_true", help="nenhum alerta chega aos atuadores")
     ap.add_argument("--perda-extra", type=float, help="perda extra do rádio, ex. 0.3 (teste 5)")
+    ap.add_argument("--mqtt", action="store_true",
+                    help="7.3: nós e servidor nos containers do docker/; roda em tempo real (1x)")
+    ap.add_argument("--avisar-inicio", help="7.3: cria este arquivo quando o t = 0 começa")
     a = ap.parse_args()
-    sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None,
-                    sistema=not a.sem_sistema, perda_extra=a.perda_extra)
+    roteiro = carregar_cenario(a.cenario) if a.cenario else None
+    sim = Simulacao(a.semente, roteiro, sistema=not a.sem_sistema, perda_extra=a.perda_extra,
+                    mqtt=a.mqtt)
     segundos = a.segundos or (duracao_cenario(a.cenario) if a.cenario else 60.0)
-    sim.rodar(segundos)
+    if a.mqtt:
+        rodar_tempo_real(sim, segundos, roteiro, a.avisar_inicio)
+    else:
+        sim.rodar(segundos)
     print(f"semente {a.semente} · {sim.t:.1f} s · {sim.passos} passos · assinatura {sim.assinatura()}")
     for ag in sim.mundo:
         print(f"  {ag.id}  ({ag.x:5.1f}, {ag.y:5.1f})  {ag.vel:3.1f} m/s  {ag.estado}")
