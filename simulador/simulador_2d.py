@@ -9,7 +9,7 @@ Roteiro:    uv run simulador_2d.py --cenario cruzamento_cego      (roteiro fixo 
 Teclas:     espaço pausa · 1, 2, 4, 8 velocidade · C mostra/esconde as rotas · ESC sai
             clique escolhe um pedestre · S aperta o SOS dele · P dá/tira a permissão da zona restrita
             D derruba/religa o servidor (corta o cabo de todos os nós) · R mostra/esconde o rádio
-            L troca o painel de nós e eventos pela legenda
+            L troca o painel de nós e eventos pela legenda · M liga/desliga o som dos alertas
 Gravar:     uv run simulador_2d.py --segundos 120 --gravar quadros   (salva 1 imagem a cada 0,5 s)
 """
 import argparse
@@ -24,6 +24,7 @@ def main():
     ap.add_argument("--cenario", help="roteiro fixo de cenarios/, ex. cruzamento_cego")
     ap.add_argument("--sem-sistema", action="store_true", help="nenhum alerta chega aos atuadores")
     ap.add_argument("--perda-extra", type=float, help="perda extra do rádio, ex. 0.3 (teste 5)")
+    ap.add_argument("--sem-som", action="store_true", help="não toca o som dos alertas")
     ap.add_argument("--velocidade", type=float, default=1.0)
     ap.add_argument("--segundos", type=float, default=0, help="para depois de N segundos simulados (0 = não para)")
     ap.add_argument("--gravar", metavar="PASTA", help="salva um quadro PNG a cada 0,5 s simulado, sem abrir janela")
@@ -34,6 +35,7 @@ def main():
 
     import pygame                      # depois de escolher o modo de vídeo
     from sim import Simulacao, carregar_cenario
+    from som import Som
     from tela import Tela
 
     sim = Simulacao(a.semente, carregar_cenario(a.cenario) if a.cenario else None,
@@ -41,6 +43,7 @@ def main():
     tela = Tela(sim.planta)
     tela.radio = sim.radio
     tela.servidor = sim.servidor           # 6.4: nós e eventos no painel
+    som = Som() if a.gravar or a.sem_som else Som.com_pygame()   # o buzzer dos alertas
     relogio = pygame.time.Clock()
     acumulado, pausado, vel = 0.0, False, a.velocidade
 
@@ -62,6 +65,8 @@ def main():
                     (sim.radio.religar if sim.radio.cortados else sim.radio.cortar)("servidor")
                 elif ev.key == pygame.K_SPACE:
                     pausado = not pausado
+                elif ev.key == pygame.K_m:
+                    som.mudo = not som.mudo
                 elif ev.key == pygame.K_l:
                     tela.mostrar_legenda = not tela.mostrar_legenda
                 elif ev.key == pygame.K_c:
@@ -80,6 +85,7 @@ def main():
             n = min(n, round(a.segundos / sim.dt) - sim.passos)
         for _ in range(n):
             sim.passo()
+        som.atualizar(sim.mundo, sim.t)
 
         tela.desenha(sim.mundo, sim.t, vel, pausado)
         if a.gravar:

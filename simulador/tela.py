@@ -336,7 +336,7 @@ class Tela:
         tela.blit(self.f_peq.render(rodape, True, COR["mudo"]), (x0, self.am + topo - e(74)))
         tela.blit(self.f_peq.render("clique: escolhe pedestre   S: SOS", True, COR["mudo"]), (x0, self.am + topo - e(56)))
         tela.blit(self.f_peq.render("espaço: pausa   1 2 4 8: velocidade", True, COR["mudo"]), (x0, self.am + topo - e(38)))
-        tela.blit(self.f_peq.render("C: mostra/esconde rotas   ESC: sai", True, COR["mudo"]), (x0, self.am + topo - e(20)))
+        tela.blit(self.f_peq.render("C: rotas   M: som   ESC: sai", True, COR["mudo"]), (x0, self.am + topo - e(20)))
 
     def resumo(self, t):
         """O resumo do servidor (6.3), consultado uma vez por passo da simulação."""
