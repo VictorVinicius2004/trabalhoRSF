@@ -1,255 +1,259 @@
-# Pedestres × empilhadeiras: simulador do sistema de alerta
+# Simulador de alertas de colisão em galpões
 
-Trabalho de **Redes sem Fio** (Prof. Felipe Mota, IFNMG Campus Januária). A proposta é uma
-solução IoT para um galpão: pedestres e empilhadeiras usam tags que informam a posição, e o
-sistema avisa os dois quando há risco de colisão. Ele também vigia a zona restrita e o espaço
-confinado (NR-33).
+Um simulador 2D de um galpão logístico em que pedestres e empilhadeiras dividem os mesmos
+corredores. Cada pessoa e cada empilhadeira leva uma tag de localização sem fio, e um sistema
+de alerta usa essas posições para avisar os dois lados quando uma colisão está para acontecer.
 
-Este repositório guarda a parte 4 do trabalho: um simulador em Python que monta o sistema de
-baixo para cima, nível por nível. Assim, os 5 testes do trabalho rodam com 50 sementes cada e
-dão números, não só uma demonstração.
+O simulador reproduz o caminho inteiro de um aviso, não só o resultado. Uma tag mede a posição
+com erro e transmite por um rádio que perde mensagens atrás das estantes. O nó de borda da área
+decide se há risco, e o alerta volta pela rede até a tag certa. Por isso dá para perguntar
+coisas como "o alerta chega a tempo se o rádio perder 30% das mensagens?" e responder com
+números.
 
-![Cruzamento cego: a empilhadeira freia e o pedestre recebe o alerta](imagens/tela_cruzamento.png)
+![Cruzamento sem visão: a empilhadeira freia e o pedestre recebe o alerta](imagens/tela_cruzamento.png)
 
-*Teste 4 aos 8 s: a empilhadeira e o pedestre não se veem por causa das estantes. O decisor
-prevê a colisão, a empilhadeira freia e a tag do pedestre recebe o alerta. O servidor está fora
-do ar ("sem servidor"), mas o alerta não depende dele.*
+*A empilhadeira e o pedestre não se veem por causa das estantes. O sistema prevê a colisão, a
+empilhadeira freia e a tag do pedestre recebe o alerta, mesmo com o servidor fora do ar.*
 
----
+## O que ele simula
 
-## Sumário
-
-- [Como rodar](#como-rodar)
-- [A janela do simulador](#a-janela-do-simulador)
-- [Como o simulador é montado](#como-o-simulador-é-montado)
-- [Os 5 testes](#os-5-testes)
-- [MQTT e Docker (nível 7)](#mqtt-e-docker-nível-7)
-- [Testes automáticos](#testes-automáticos)
-- [Configuração](#configuração)
-- [Pastas](#pastas)
-
----
+- **Pessoas e empilhadeiras com rotina.** Elas andam pelo galpão com tarefas próprias, como
+  buscar paletes nas estantes, ir às docas ou à conferência. Seguem rotas pelos corredores,
+  freiam e reagem ao que conseguem ver.
+- **Tags com erro de medição.** A posição medida tem erro de cerca de 15 cm. A tag transmite 10
+  vezes por segundo perto de risco e 1 vez por segundo longe dele, gasta bateria e tem um botão
+  de emergência (SOS).
+- **Um rádio realista.** O sinal enfraquece com a distância e com cada estante no caminho. As
+  mensagens chegam com atraso, e alertas e SOS são reenviados quando se perdem. Cada tag fala
+  com o nó da sua área e troca de nó ao mudar de área.
+- **Previsão de colisão.** O sistema estima a velocidade de cada um e prevê onde estarão nos
+  próximos 3 segundos. Se uma empilhadeira e um pedestre vão ficar perto demais, os dois são
+  avisados. Uma proteção contra o ruído da medição evita alarmes falsos de quem só anda lado a
+  lado.
+- **Regras de segurança do galpão.** O sistema também cobre:
+  - zona restrita: só entra quem tem permissão;
+  - espaço confinado: tempo máximo e lotação;
+  - SOS;
+  - tag sem sinal e bateria baixa.
+- **Nós de borda e servidor.** Os alertas são decididos perto das tags, sem depender do servidor.
+  O servidor guarda os eventos num banco SQLite e distribui a configuração. Se ele cair, cada nó
+  guarda os eventos numa fila e entrega tudo quando ele voltar, sem repetir.
+- **MQTT de verdade, se quiser.** O mesmo sistema pode rodar com brokers Mosquitto, com cada nó
+  e o servidor num container Docker separado.
 
 ## Como rodar
 
-**Precisa de:** Python 3.12 ou mais novo e o [uv](https://docs.astral.sh/uv/). O Docker só é
-necessário para o nível 7.
+Você precisa de Python 3.12 ou mais novo e do [uv](https://docs.astral.sh/uv/). O Docker só é
+necessário para o modo MQTT.
 
 ```bash
-git clone git@github.com:VictorVinicius2004/trabalhoRSF.git
+git clone https://github.com/VictorVinicius2004/trabalhoRSF.git
 cd trabalhoRSF/simulador
-uv sync                                  # instala as bibliotecas do uv.lock (pygame-ce, matplotlib, pandas, paho-mqtt)
-uv run simulador_2d.py                   # abre a janela: o galpão num turno normal, com tarefas sorteadas
+uv sync                      # instala as dependências
+uv run simulador_2d.py       # abre o galpão num turno normal, com tarefas sorteadas
 ```
 
-Com um roteiro fixo, um dos 5 testes, por exemplo:
+Para ver uma situação específica, escolha um cenário de `cenarios/`:
 
 ```bash
-uv run simulador_2d.py --cenario teste1_cruzamento
-uv run simulador_2d.py --cenario teste4_offline --velocidade 4
-uv run simulador_2d.py --cenario teste1_cruzamento --sem-sistema      # sem alertas: a colisão acontece
+uv run simulador_2d.py --cenario teste1_cruzamento                 # cruzamento sem visão
+uv run simulador_2d.py --cenario teste1_cruzamento --sem-sistema   # o mesmo, sem alertas: a colisão acontece
+uv run simulador_2d.py --cenario teste3_nr33                       # zona restrita, espaço confinado e SOS
+uv run simulador_2d.py --cenario teste4_offline --velocidade 4     # servidor fora do ar por 60 s
 ```
+
+### Opções
 
 | Opção | O que faz |
 |---|---|
-| `--cenario NOME` | roteiro fixo de `cenarios/` (sem ela, as tarefas são sorteadas) |
-| `--semente N` | outra semente; a mesma semente sempre dá a mesma rodada (padrão 42) |
-| `--velocidade V` | começa em 1×, 2×, 4× ou 8× |
-| `--sem-sistema` | a rede funciona, mas nenhum alerta chega às pessoas e às empilhadeiras |
-| `--perda-extra P` | soma uma perda ao rádio, por exemplo `0.3` = 30% (teste 5) |
-| `--sem-som` | sem o som dos alertas |
+| `--cenario NOME` | usa um roteiro fixo de `cenarios/`; sem ela, as tarefas são sorteadas |
+| `--semente N` | troca o sorteio; a mesma semente sempre dá a mesma simulação (padrão: 42) |
+| `--velocidade V` | velocidade inicial: 1, 2, 4 ou 8 vezes o tempo real |
+| `--sem-sistema` | tudo funciona, mas nenhum alerta chega a ninguém; serve para comparar |
+| `--perda-extra P` | o rádio perde uma fração a mais das mensagens, por exemplo `0.3` = 30% |
+| `--sem-som` | desliga o som dos alertas |
 | `--segundos N` | para depois de N segundos simulados |
-| `--gravar PASTA` | não abre janela; salva um quadro PNG a cada 0,5 s (para montar vídeo) |
+| `--gravar PASTA` | não abre a janela; salva uma imagem a cada 0,5 s simulado, para montar um vídeo |
 
-Sem janela, o mesmo cálculo e o mesmo resultado (o `sim.py` e a janela chegam ao mesmo estado
-com a mesma semente):
-
-```bash
-uv run sim.py --cenario teste1_cruzamento        # posições finais e a linha de métricas
-```
-
-## A janela do simulador
+### Teclas
 
 | Tecla | O que faz |
 |---|---|
-| `espaço` | pausa |
+| `espaço` | pausa e continua |
 | `1` `2` `4` `8` | velocidade |
 | clique | escolhe um pedestre |
 | `S` | aperta o SOS do pedestre escolhido |
-| `P` | dá ou tira a permissão da zona restrita do pedestre escolhido (vai aos nós como configuração nova) |
-| `D` | derruba e religa o servidor (corta o cabo de todos os nós) |
-| `R` | mostra o rádio: por qual nó cada tag fala, e as mensagens perdidas |
-| `L` | troca o painel de nós e eventos pela legenda |
-| `C` | mostra as rotas |
+| `P` | dá ou tira a permissão do pedestre escolhido para a zona restrita |
+| `D` | derruba e religa o servidor |
+| `R` | mostra o rádio: com qual nó cada tag fala, e as mensagens perdidas |
+| `L` | alterna entre o painel do servidor e a legenda |
+| `C` | mostra as rotas planejadas |
 | `M` | liga e desliga o som |
 | `ESC` | sai |
 
-No mapa aparecem as áreas A, B e C, um nó de borda por área, os corredores e as estantes, a
-zona restrita e o confinado (NR-33). Os alertas aparecem como um anel vermelho em volta de quem
-foi avisado, com o motivo escrito embaixo. À direita fica cada agente com velocidade e estado,
-os nós com a fila de eventos esperando o servidor e os últimos eventos gravados no banco.
+### O que aparece na tela
 
-![Invasão da zona restrita, com o rádio ligado](imagens/tela_invasao_radio.png)
+O galpão é dividido em três áreas, cada uma com um nó de borda:
 
-*Teste 4 aos 56 s, com `R` ligado: as linhas tracejadas mostram por qual nó cada tag fala. O
-ped-05 entrou na zona restrita sem permissão e o nó C disparou o alerta de invasão.*
+- **A:** recebimento, com as docas;
+- **B:** estoque, com os corredores de estantes;
+- **C:** a zona restrita e o espaço confinado.
 
-## Como o simulador é montado
+Quem recebe um alerta ganha um anel vermelho e o motivo escrito embaixo. O painel da direita
+mostra cada pessoa e empilhadeira com velocidade e estado. Mostra também os nós, com quantos
+eventos cada um tem esperando o servidor, e os últimos eventos gravados no banco.
 
-Oito níveis, cada um usando só o de baixo. Cada nível tem um contrato (C1 a C8: o formato das
-mensagens e as funções que um nível oferece ao outro). Assim, cada parte foi escrita e testada
-separadamente.
+![Invasão da zona restrita, com o rádio à mostra](imagens/tela_invasao_radio.png)
 
-| Nível | Arquivo | O que faz |
-|---|---|---|
-| 1 · planta | `planta.py`, `mapa/` | o galpão (feito no Tiled): áreas, corredores, estantes, zonas, rotas com A* |
-| 2 · agentes | `agentes.py` | pedestres e empilhadeiras andando, freando e reagindo ao que veem |
-| 3 · sensores | `sensores.py` | a tag mede a posição com erro (0,15 m), muda a taxa (1 ou 10 Hz) perto de risco, gasta bateria, tem SOS e executa o alerta (o pedestre para, a empilhadeira freia) |
-| 4 · rádio | `radio.py` | perda pela distância e pelas estantes (log-distância), atraso, até 3 tentativas para alerta e SOS, handover entre nós, corte do cabo |
-| 5 · decisão | `colisao.py`, `borda.py` | o decisor de colisão (velocidade por mínimos quadrados e previsão de 3 s) e o nó de borda (zonas, confinado, SOS, tag sem sinal, bateria, fila offline, configuração com versão) |
-| 6 · servidor | `servidor.py` | banco SQLite com os eventos, a origem da configuração e o painel |
-| 7 · MQTT | `borda.py`, `servicos.py`, `docker/` | o mesmo sistema com Mosquitto de verdade, cada nó e o servidor num container |
-| 8 · métricas | `metricas.py`, `cenarios/`, `testes/` | os 5 testes, o lote de 50 sementes, a tabela e os gráficos |
+*Com a tecla `R`, as linhas tracejadas mostram com qual nó cada tag está falando. Aqui, uma
+pessoa sem permissão entrou na zona restrita e o nó da área C disparou o alerta de invasão.*
 
-**Uma regra vale para todos os níveis:** só os níveis 2 e 3, a tela e as métricas conhecem a
-posição real de cada um. O rádio, o decisor e os nós trabalham com a posição medida pela tag,
-com erro, como no galpão de verdade.
+### Sem janela
 
-**A cada passo de 0,1 s:**
-1. Os agentes andam.
-2. As tags medem a posição.
-3. O rádio entrega o que conseguir.
-4. O decisor de colisão e os nós aplicam as regras.
-5. O nó manda os eventos ao servidor, se o cabo estiver ligado; se não, guarda na fila.
-6. Os alertas voltam pelo rádio até as tags.
-7. Quem recebeu o alerta reage.
-
-## Os 5 testes
-
-Cada teste é um roteiro em `cenarios/`, rodado com as sementes 1 a 50. Resultados atuais
-(`simulador/resultados/tabela.csv`):
-
-| Teste | O que acontece | Passa quando | Resultado |
-|---|---|---|---|
-| 1 · Cruzamento cego | empilhadeira no corredor e pedestre saindo de um corredor de estoque, sem se verem | alerta em menos de 1 s e nenhuma colisão | 49 de 50; nenhuma colisão. **Sem o sistema: 50 colisões em 50** |
-| 2 · Rota paralela | pedestre na passarela e empilhadeira no corredor, lado a lado a 2,75 m | no máximo 5% de falsos alarmes | 50 de 50, nenhum falso alarme |
-| 3 · Invasão e SOS (NR-33) | o ped-05 entra na zona restrita; o ped-03 passa do tempo no confinado e aperta SOS | cada evento gravado no banco em menos de 1 s | 50 de 50 |
-| 4 · Borda offline | os testes 1 e 3 juntos, com o servidor fora dos 5 aos 65 s | nenhum alerta perdido, e 100% dos eventos no banco depois, sem repetidos | 50 de 50 |
-| 5 · Perda de pacotes | o cruzamento do teste 1 com perda extra de 0, 10, 30 e 50% | ainda protege = pelo menos 95% sem colisão | 50, 50, 50 e 48 de 50: **ainda protege com 50% de perda** |
-
-Para rodar de novo e refazer a tabela e os gráficos:
+A mesma simulação roda sem interface, com o mesmo resultado para a mesma semente. No fim, ela
+mostra onde cada um terminou e as medições da rodada.
 
 ```bash
-uv run testes/rodar_lote.py                          # todos (uma semente por núcleo do processador)
-uv run testes/rodar_lote.py teste1 --sementes 5      # só um, rápido
-uv run testes/rodar_lote.py teste1 --sem-sistema     # a prova de que o cenário é perigoso
-uv run testes/graficos.py                            # resultados/tabela.csv e os .png
+uv run sim.py --cenario teste1_cruzamento
 ```
 
-Cada execução vira uma linha de métricas em `resultados/<teste>.csv`, com estas colunas:
+## Cenários e resultados
+
+Os cenários de `cenarios/` são situações de risco com roteiro fixo. Para medir se o sistema
+funciona, cada um roda 50 vezes, com sementes diferentes. A semente muda o erro de medição e o
+que o rádio perde.
+
+| Cenário | Situação | O sistema passa quando | Resultado (50 rodadas) |
+|---|---|---|---|
+| `teste1_cruzamento` | uma empilhadeira e um pedestre chegam ao mesmo cruzamento sem se ver | o alerta chega em menos de 1 s e ninguém colide | 49 passaram e nenhuma colisão. Sem o sistema, 50 colisões |
+| `teste2_paralelo` | os dois andam lado a lado, a 2,75 m, sem risco real | no máximo 5% de alarmes falsos | 50 passaram, nenhum alarme falso |
+| `teste3_nr33` | uma pessoa invade a zona restrita; outra passa do tempo no espaço confinado e aperta SOS | cada ocorrência gravada no banco em menos de 1 s | 50 passaram |
+| `teste4_offline` | os cenários 1 e 3 juntos, com o servidor fora do ar por 60 s | nenhum alerta perdido e todos os eventos no banco depois, sem repetição | 50 passaram |
+| `teste5_perda` | o cruzamento do cenário 1 com o rádio perdendo 0, 10, 30 e 50% das mensagens | pelo menos 95% das rodadas sem colisão | 50, 50, 50 e 48 passaram: ainda protege com 50% de perda |
+
+Para rodar tudo de novo e refazer a tabela e os gráficos de `resultados/`:
+
+```bash
+uv run testes/rodar_lote.py                          # todos os cenários, usando todos os núcleos do processador
+uv run testes/rodar_lote.py teste1 --sementes 5      # um cenário só, com menos rodadas
+uv run testes/rodar_lote.py teste1 --sem-sistema     # o mesmo cenário, sem alertas, para comparar
+uv run testes/graficos.py                            # gera resultados/tabela.csv e os gráficos
+```
+
+Cada rodada vira uma linha em `resultados/<cenário>.csv`, com estas colunas:
 
 | Coluna | O que mede |
 |---|---|
-| `alertou` | houve alerta |
-| `atraso_alerta_s` | tempo entre o risco surgir e o alerta chegar |
-| `menor_dist_real_m` | menor distância real entre os dois |
-| `colisao` | o pedestre encostou no corpo da empilhadeira |
+| `alertou` | houve alerta na rodada |
+| `atraso_alerta_s` | quanto tempo o alerta levou para chegar desde que o risco surgiu |
+| `menor_dist_real_m` | a menor distância real entre a empilhadeira e o pedestre |
+| `colisao` | houve colisão (o pedestre encostou na empilhadeira) |
 | `falsos_alarmes` | alertas sem risco real |
 | `pacotes_perdidos` | mensagens que o rádio não entregou |
 | `eventos_gerados`, `eventos_no_banco` | eventos criados pelos nós e quantos chegaram ao banco |
 
-## MQTT e Docker (nível 7)
+Para criar um cenário novo, crie um arquivo em `cenarios/` com um dicionário `ROTEIRO`. Use
+`teste3_nr33.py` como modelo. Cada pessoa ou empilhadeira tem:
+- ponto de partida: um lugar do mapa ou coordenadas;
+- tarefas: aonde ir e quanto tempo ficar.
 
-Por padrão, as mensagens entre os nós andam por um barramento em memória, rápido e sem
-dependências. O nível 7 troca esse barramento por um **Mosquitto de verdade**, sem mudar
-nenhuma regra:
-
-- **Um broker por área.** O broker A fala com o B e o B com o C, por bridges, como as áreas do
-  galpão. Pela bridge passam só handover, heartbeat e configuração; posições e eventos ficam na
-  área.
-- **Cada nó e o servidor num container** (a parte emulada do projeto). O simulador, no seu
-  computador, publica as tags nos brokers e recebe os alertas de volta.
-
-Precisa do Docker com o plugin compose. Rode os comandos a partir da **raiz do repositório**:
+Também dá para marcar acontecimentos com hora, por exemplo
+`(130.0, "sos", "ped-03")` ou `(5.0, "corta", "servidor")`. Depois é só rodar:
 
 ```bash
-bash docker/testar_bridges.sh        # 7.1: sobe os 3 brokers e confere o que passa e o que não passa pelas bridges
-bash docker/queda_servidor.sh        # 7.3: teste 4 em tempo real, com o servidor PARADO de verdade dos 5 aos 65 s
+uv run simulador_2d.py --cenario meu_cenario
+```
+
+## Modo MQTT com Docker
+
+Por padrão, os nós e o servidor trocam mensagens em memória, dentro do próprio simulador. No
+modo MQTT, o mesmo código roda sobre brokers Mosquitto de verdade, cada nó e o servidor no seu
+próprio container. As regras de alerta são as mesmas nos dois modos.
+
+- **Um broker por área.** Os brokers ficam ligados em linha (A–B–C), como as áreas do galpão.
+- **O que circula entre áreas:** só os avisos de troca de área, os sinais de que o nó está vivo
+  e a configuração.
+- **O que fica na área:** as posições e os eventos.
+
+Os comandos abaixo rodam a partir da raiz do repositório, com o Docker instalado:
+
+```bash
+bash docker/testar_bridges.sh      # sobe os 3 brokers e confere o que passa de uma área para outra
+bash docker/queda_servidor.sh      # roda o cenário com servidor fora, parando o container do servidor por 60 s
 docker compose -f docker/docker-compose.yml down -v      # desce tudo e apaga o banco
 ```
 
-O `queda_servidor.sh` leva uns 3 minutos. Ele mostra cada alerta que chega com o servidor fora
-e, no fim, confere três coisas:
+O `queda_servidor.sh` leva uns 3 minutos e roda em tempo real. Ele mostra cada alerta que chega
+enquanto o servidor está parado. No fim, confere três coisas:
 - a fila de cada nó esvaziou;
-- cada nó tem no banco o que gerou;
-- os eventos são os mesmos da rodada em memória.
+- tudo o que os nós geraram está no banco;
+- o resultado é igual ao da mesma simulação em memória.
 
-Para rodar os testes do nó pelo Mosquitto (7.2), com os brokers no ar:
-
-```bash
-cd simulador
-RSF_BARRAMENTO=mqtt uv run python -m unittest testes.test_borda -v
-```
-
-**Tópicos principais:**
-
-| Tópico | De → para |
-|---|---|
-| `galpao/<area>/tag/<id>/posicao` | tag → nó |
-| `galpao/<area>/evento/<tipo>` | nó → servidor |
-| `galpao/<area>/alerta` | nó → tags |
-| `galpao/<area>/handover` | nó → nós vizinhos |
-| `galpao/config/versao` | servidor → todos os nós |
+Para usar o MQTT no seu próprio código, troque `"tipo": "memoria"` por `"tipo": "mqtt"` no bloco
+`BARRAMENTO` do `config.py`, ou rode com `RSF_BARRAMENTO=mqtt`.
 
 ## Testes automáticos
 
 De dentro de `simulador/`:
 
 ```bash
-uv run python -m unittest discover -s testes          # todos
-uv run python -m unittest testes.test_radio -v        # um arquivo, mostrando cada teste
+uv run python -m unittest discover -s testes        # todos
+uv run python -m unittest testes.test_radio -v      # um arquivo, mostrando cada teste
 ```
 
-Cada arquivo de `testes/` confere o "pronto quando" das tarefas de um nível, por exemplo:
-- o rádio perde mais atrás das estantes;
-- uma empilhadeira atravessando de B para C não gera "tag sem sinal";
-- com o cabo cortado por 60 s, todos os eventos chegam depois, na ordem e sem repetidos.
+Alguns exemplos do que é conferido:
+- o rádio perde mais mensagens atrás das estantes;
+- uma empilhadeira que muda de área não é dada como "sem sinal";
+- com o servidor fora por 60 s, todos os eventos chegam depois, na ordem e sem repetição.
 
 ## Configuração
 
-Todos os números que outra parte do grupo decide estão em `simulador/config.py`, um bloco por
-nível:
+Os números ajustáveis estão em `simulador/config.py`, separados por assunto. Mudar um valor ali
+não exige mexer em nenhum outro arquivo.
 
 | Bloco | Exemplos |
 |---|---|
-| `SENSORES` | erro da medição, taxas, consumo de bateria, tempo de reação |
-| `RADIO` | perda, atraso, tentativas, handover |
-| `COLISAO` | raio crítico de 2 m, horizonte de 3 s |
-| `BORDA` | tempo sem sinal, tempo máximo no confinado, lotação, bateria baixa |
-| `SERVIDOR` | banco, permissões |
-| `BARRAMENTO` | memória ou MQTT, e os endereços dos brokers |
-| `AGENTES` | quantos são, velocidades, frenagem |
+| `SENSORES` | erro da medição, frequência de envio, consumo de bateria, tempo de reação das pessoas |
+| `RADIO` | perda pela distância e pelas estantes, atraso, reenvios, troca de área |
+| `COLISAO` | distância considerada perigosa (2 m) e quanto tempo à frente prever (3 s) |
+| `BORDA` | quando uma tag conta como sem sinal, tempo máximo e lotação no espaço confinado, bateria baixa |
+| `SERVIDOR` | arquivo do banco e quem pode entrar na zona restrita |
+| `BARRAMENTO` | memória ou MQTT, e o endereço dos brokers |
+| `AGENTES` | quantas pessoas e empilhadeiras, velocidades e frenagem |
 
-Os valores marcados **"Parte 4, provisório"** foram decididos pela dupla do simulador enquanto a
-parte responsável não confirma. Para mudar, troca-se só o número; o código não muda.
+O galpão em si (paredes, estantes, áreas, zonas e pontos de trabalho) é desenhado no editor
+[Tiled](https://www.mapeditor.org/), em `mapa/galpao.tmj`. Mudar o desenho muda a simulação.
 
-## Pastas
+## Como o código é organizado
+
+O simulador é montado em camadas. Cada camada só usa a de baixo, e todas avançam juntas em
+passos de 0,1 s. Só as pessoas, as tags, a tela e as medições conhecem a posição real de cada
+um. O rádio e o sistema de alerta trabalham com a posição medida, com erro, como num galpão de
+verdade.
+
+| Camada | Arquivo | Papel |
+|---|---|---|
+| Galpão | `planta.py` | lê o mapa e calcula rotas pelos corredores |
+| Pessoas e empilhadeiras | `agentes.py` | andam, freiam e reagem ao que veem |
+| Tags | `sensores.py` | medem a posição, transmitem, gastam bateria e executam o alerta |
+| Rádio | `radio.py` | entrega, atrasa ou perde cada mensagem |
+| Previsão de colisão | `colisao.py` | estima velocidades e avisa quem está em risco |
+| Nós de borda | `borda.py` | regras das zonas, SOS, falhas, fila offline e transporte (memória ou MQTT) |
+| Servidor | `servidor.py` | banco de eventos e configuração |
+| Modo container | `servicos.py` | roda um nó ou o servidor sozinho, ligado aos brokers |
+| Medições | `metricas.py` | mede cada rodada: atraso do alerta, distâncias, colisões, perdas |
+| Tela e som | `tela.py`, `som.py`, `simulador_2d.py` | desenham e tocam o que acontece; não decidem nada |
 
 ```
 trabalhoRSF/
-├── docker/                    nível 7: docker-compose, configuração dos brokers e os dois scripts de teste
-├── imagens/                   capturas da tela para este README
+├── docker/              brokers Mosquitto, imagem dos containers e os scripts do modo MQTT
+├── imagens/             capturas de tela deste README
 └── simulador/
-    ├── simulador_2d.py        a janela
-    ├── sim.py                 a simulação sem janela (e o modo --mqtt)
-    ├── config.py              todos os números ajustáveis
-    ├── planta.py  agentes.py  sensores.py  radio.py      níveis 1 a 4
-    ├── colisao.py  borda.py  servidor.py                 níveis 5 e 6
-    ├── servicos.py            nível 7: o nó e o servidor rodando sozinhos
-    ├── metricas.py            nível 8
-    ├── tela.py  som.py        o desenho e o som dos alertas
-    ├── mapa/                  o galpão feito no Tiled
-    ├── cenarios/              os roteiros dos 5 testes
-    ├── testes/                testes automáticos, rodar_lote.py e graficos.py
-    └── resultados/            CSVs, tabela e gráficos do último lote
+    ├── simulador_2d.py  a janela
+    ├── sim.py           a simulação sem janela
+    ├── config.py        os números ajustáveis
+    ├── mapa/            o galpão (Tiled)
+    ├── cenarios/        os roteiros fixos
+    ├── testes/          testes automáticos e os scripts de lote e gráficos
+    └── resultados/      tabelas e gráficos da última bateria de rodadas
 ```
