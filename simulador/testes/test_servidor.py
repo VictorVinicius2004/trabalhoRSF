@@ -91,7 +91,7 @@ class TestResumo(unittest.TestCase):           # 6.3
         self.assertTrue(r["eventos"])
 
     def test_teste4_mostra_no_desligado_com_fila(self):
-        sim = rodar("teste4_offline", 50)            # cabo cortado dos 5 aos 65 s
+        sim = rodar("teste4_offline", 60)            # cabo cortado dos 5 aos 65 s; invasão aos ~53 s
         r = sim.servidor.resumo(sim.t)
         self.assertFalse(r["nos"]["no-C"]["ligado"])
         self.assertGreater(len(sim.nos[2].fila), 0)     # o servidor não vê a fila durante o corte

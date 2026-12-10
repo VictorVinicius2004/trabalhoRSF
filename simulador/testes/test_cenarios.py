@@ -159,6 +159,19 @@ class TestTeste4(unittest.TestCase):
         self.assertLess(self.menor, METRICAS["dist_colisao_m"])          # o cruzamento do teste 1
         self.assertTrue(5.0 < self.entrou[("ped-05", "restrita")] < 65.0)
 
+    def test_so_o_cruzamento_planejado_chega_perto(self):
+        """O ped-05 sai aos 20 s para não cruzar com a empilhadeira: o teste mede a queda do
+        servidor, não um encontro que ninguém planejou."""
+        sim = Simulacao(1, teste("teste4_offline").ROTEIRO, sistema=False)
+        ag = {a.id: a for a in sim.mundo}
+        menor = {"ped-03": math.inf, "ped-05": math.inf}
+        while sim.t < teste("teste4_offline").DURACAO_S - 1e-9:
+            sim.passo()
+            for o in menor:
+                menor[o] = min(menor[o], math.hypot(ag["emp-01"].x - ag[o].x, ag["emp-01"].y - ag[o].y))
+        for o, d in menor.items():
+            self.assertGreater(d, 2 * COLISAO["raio_critico_m"], o)
+
 
 class TestTeste5(unittest.TestCase):
     """8.3 · teste 5: o roteiro do teste 1 com perda extra."""
