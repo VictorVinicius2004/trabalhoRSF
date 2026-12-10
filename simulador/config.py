@@ -73,8 +73,12 @@ SERVIDOR = {
 }
 
 # Nível 8: métricas (metricas.py, frente B; a 8.1 passa este bloco para Metricas)
+# Colisão = o pedestre (um círculo) encosta no corpo da empilhadeira (um retângulo que gira com
+# ela). De frente isso dá ~1,65 m de centro a centro; de lado, ~0,9 m. As medidas são as do
+# desenho em tela.py. Parte 4, provisório.
 METRICAS = {
-    "dist_colisao_m": 1.5,   # Parte 4, provisório: centro a centro; garfo (1,3 m) + pedestre (0,35 m)
+    "corpo_empilhadeira_m": {"frente": 1.3, "tras": 1.0, "lado": 0.55},   # do centro: garfo, traseira, meia largura
+    "raio_pedestre_m": 0.35,
 }
 
 # Nível 2: pessoas e empilhadeiras (só agentes.py lê este bloco)

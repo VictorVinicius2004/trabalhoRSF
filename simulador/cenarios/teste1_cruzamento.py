@@ -20,4 +20,4 @@ from cenarios.cruzamento_cego import ROTEIRO
 
 DURACAO_S = 20.0
 DESCRICAO = "Empilhadeira e pedestre chegam juntos à boca do corredor do estoque_06, sem se verem"
-PASSA_QUANDO = "Alerta em menos de 1 s e nenhuma colisão (distância real menor que dist_colisao_m)"
+PASSA_QUANDO = "Alerta em menos de 1 s e nenhuma colisão (pedestre encostando no corpo da empilhadeira)"

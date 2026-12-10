@@ -12,7 +12,9 @@ Contrato com o sim.py:
 O que conta como o quê:
     risco real   as posições REAIS vão ficar a menos de raio_critico_m nos próximos horizonte_s
                  (a mesma conta do decisor, mas sem erro de medição e sem perda de pacote)
-    colisão      distância real entre empilhadeira e pedestre menor que dist_colisao_m
+    colisão      o pedestre encosta no corpo da empilhadeira: folga() menor que zero. O corpo é
+                 um retângulo que gira com ela (garfo à frente), então de frente a colisão vem
+                 a ~1,65 m de centro a centro e de lado a ~0,9 m
     alertou      houve pelo menos um alerta de colisão justificado (não falso)
     falso alarme alerta de colisão sem risco real para aquela dupla nos horizonte_s anteriores.
                  (Não dá para olhar o que aconteceu depois: um alerta que funcionou faz os dois
@@ -38,7 +40,8 @@ class Metricas:
         self.sim = None
         self.antes = {}            # id -> posição real no passo anterior (para a velocidade)
         self.riscos = {}           # (empilhadeira, outro) -> instantes com risco real
-        self.menor = math.inf      # menor distância real empilhadeira–pedestre
+        self.menor = math.inf      # menor distância real empilhadeira–pedestre (centro a centro)
+        self.menor_folga = math.inf   # menor folga entre o pedestre e o corpo da empilhadeira
         self.t_risco = None        # quando o risco real surgiu pela primeira vez
         self.enviadas = 0
         self.entregues = 0         # mensagens entregues, contando as cópias P2P
@@ -65,6 +68,7 @@ class Metricas:
                         self.t_risco = t
                 if o.tipo == "pedestre":
                     self.menor = min(self.menor, math.hypot(o.x - e.x, o.y - e.y))
+                    self.menor_folga = min(self.menor_folga, folga(e, o, self.cfg))
         self.antes = agora
 
     def risco_real(self, a, b, agora):
@@ -108,13 +112,32 @@ class Metricas:
             "atraso_alerta_s": _r(t_alerta - self.t_risco if None not in (t_alerta, self.t_risco) else None),
             "latencia_max_ms": _r(max(col.tempos_ms, default=0.0), 4),
             "menor_dist_real_m": _r(self.menor if self.menor < math.inf else None),
-            "colisao": int(self.menor < self.cfg["dist_colisao_m"]),
+            "colisao": int(self.menor_folga < 0),
             "falsos_alarmes": sum(not justo for _, justo in alertas),
             "pacotes_enviados": self.enviadas,
             "pacotes_perdidos": perdidos,
             "eventos_gerados": sum(no.contador for no in sim.nos),
             "eventos_no_banco": len(sim.servidor.eventos),
         }
+
+
+def folga(emp, ped, cfg):
+    """Quantos metros sobram entre o pedestre e o corpo da empilhadeira (negativo = encostou).
+    O corpo é um retângulo no sentido em que ela aponta (emp.dx, emp.dy): do centro, `frente`
+    para a frente (o garfo), `tras` para trás e `lado` para cada lado."""
+    c = cfg["corpo_empilhadeira_m"]
+    rx, ry = ped.x - emp.x, ped.y - emp.y
+    f = rx * emp.dx + ry * emp.dy                 # quanto o pedestre está à frente
+    l = rx * emp.dy - ry * emp.dx                 # quanto está para o lado
+    df = max(f - c["frente"], -c["tras"] - f, 0.0)
+    dl = max(abs(l) - c["lado"], 0.0)
+    if df == 0.0 and dl == 0.0:                   # centro do pedestre dentro do retângulo
+        return -cfg["raio_pedestre_m"] - min(c["frente"] - f, f + c["tras"], c["lado"] - abs(l))
+    return math.hypot(df, dl) - cfg["raio_pedestre_m"]
+
+
+def colidiu(emp, ped, cfg):
+    return folga(emp, ped, cfg) < 0
 
 
 def _r(x, casas=3):

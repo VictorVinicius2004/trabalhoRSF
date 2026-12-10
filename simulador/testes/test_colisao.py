@@ -15,6 +15,7 @@ PASTA = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PASTA)
 
 from colisao import Colisao, menor_distancia  # noqa: E402
+from metricas import folga  # noqa: E402
 from config import COLISAO, METRICAS  # noqa: E402
 from sim import Simulacao, carregar_cenario  # noqa: E402
 
@@ -167,7 +168,8 @@ class TestDecisor(unittest.TestCase):
 class TestCruzamentoCego(unittest.TestCase):
     """O roteiro cruzamento_cego (base dos testes 1 e 5) pela simulação inteira, com rádio."""
 
-    def menor_distancia_real(self, semente, ligado=True):
+    def menor_folga_real(self, semente, ligado=True):
+        """Menor folga entre o pedestre e o corpo da empilhadeira (negativa = colisão)."""
         sim = Simulacao(semente, carregar_cenario("cruzamento_cego"))
         if not ligado:
             sim.colisao.decidir = lambda msgs, t: []
@@ -175,17 +177,17 @@ class TestCruzamentoCego(unittest.TestCase):
         menor = math.inf
         while sim.t < 35:
             sim.passo()
-            menor = min(menor, math.hypot(emp.x - ped.x, emp.y - ped.y))
+            menor = min(menor, folga(emp, ped, METRICAS))
         return menor, sim
 
     def test_sem_o_decisor_colide(self):
-        menor, _ = self.menor_distancia_real(1, ligado=False)
-        self.assertLess(menor, METRICAS["dist_colisao_m"])
+        menor, _ = self.menor_folga_real(1, ligado=False)
+        self.assertLess(menor, 0)
 
     def test_com_o_decisor_nao_colide(self):
         for semente in (1, 2, 3):
-            menor, sim = self.menor_distancia_real(semente)
-            self.assertGreater(menor, METRICAS["dist_colisao_m"], f"semente {semente}")
+            menor, sim = self.menor_folga_real(semente)
+            self.assertGreater(menor, 0, f"semente {semente}")
             self.assertTrue(sim.colisao.ligados, f"semente {semente}: sem alerta")
             # ninguém fica parado para sempre: os dois terminam o roteiro
             self.assertEqual(sim.mundo[0].estado, "fim do roteiro")

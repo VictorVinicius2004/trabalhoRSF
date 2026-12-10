@@ -14,6 +14,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config import BORDA, COLISAO, METRICAS  # noqa: E402
+from metricas import folga  # noqa: E402
 from sim import Simulacao  # noqa: E402
 
 SEMENTES = range(1, 51)
@@ -35,6 +36,16 @@ def menor_distancia(sim, a, b, segundos):
     return menor, quando
 
 
+def menor_folga(sim, emp, ped, segundos):
+    """Menor folga entre o pedestre e o corpo da empilhadeira (negativa = colisão)."""
+    ag = {x.id: x for x in sim.mundo}
+    menor = math.inf
+    while sim.t < segundos - 1e-9:
+        sim.passo()
+        menor = min(menor, folga(ag[emp], ag[ped], METRICAS))
+    return menor
+
+
 class TestFormato(unittest.TestCase):
     def test_todo_teste_tem_os_campos(self):
         for nome in ("teste1_cruzamento", "teste2_paralelo", "teste3_nr33", "teste4_offline", "teste5_perda"):
@@ -52,8 +63,7 @@ class TestTeste1(unittest.TestCase):
         m = teste("teste1_cruzamento")
         for semente in SEMENTES:
             sim = Simulacao(semente, m.ROTEIRO, sistema=False)
-            d, _ = menor_distancia(sim, "emp-01", "ped-01", m.DURACAO_S)
-            self.assertLess(d, METRICAS["dist_colisao_m"], semente)
+            self.assertLess(menor_folga(sim, "emp-01", "ped-01", m.DURACAO_S), 0, semente)
 
     def test_sem_o_sistema_nenhum_alerta_chega(self):
         m = teste("teste1_cruzamento")
@@ -156,7 +166,7 @@ class TestTeste4(unittest.TestCase):
         self.assertAlmostEqual(len(cortado) * 0.1, 60.0, delta=0.11)
 
     def test_cruzamento_e_invasao_acontecem_durante_o_corte(self):
-        self.assertLess(self.menor, METRICAS["dist_colisao_m"])          # o cruzamento do teste 1
+        self.assertLess(self.menor, 0.5)                                 # o cruzamento do teste 1
         self.assertTrue(5.0 < self.entrou[("ped-05", "restrita")] < 65.0)
 
     def test_so_o_cruzamento_planejado_chega_perto(self):
