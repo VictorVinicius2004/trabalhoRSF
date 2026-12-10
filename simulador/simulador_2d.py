@@ -7,7 +7,7 @@ com a mesma semente.
 Rodar:      uv run simulador_2d.py
 Roteiro:    uv run simulador_2d.py --cenario cruzamento_cego      (roteiro fixo de cenarios/)
 Teclas:     espaço pausa · 1, 2, 4, 8 velocidade · C mostra/esconde as rotas · ESC sai
-            clique escolhe um pedestre · S aperta o SOS dele
+            clique escolhe um pedestre · S aperta o SOS dele · P dá/tira a permissão da zona restrita
             D derruba/religa o servidor (corta o cabo de todos os nós) · R mostra/esconde o rádio
 Gravar:     uv run simulador_2d.py --segundos 120 --gravar quadros   (salva 1 imagem a cada 0,5 s)
 """
@@ -52,6 +52,8 @@ def main():
             if ev.type == pygame.KEYDOWN:
                 if ev.key == pygame.K_s and tela.selecionado:
                     sim.sensores.apertar_sos(tela.selecionado)
+                elif ev.key == pygame.K_p and tela.selecionado:      # 6.2: muda a configuração
+                    sim.servidor.alternar_permissao(tela.selecionado, "restrita", "tecla P", sim.t)
                 elif ev.key == pygame.K_r:
                     tela.mostrar_radio = not tela.mostrar_radio
                 elif ev.key == pygame.K_d:

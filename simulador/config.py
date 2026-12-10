@@ -61,10 +61,16 @@ BORDA = {
     "tempo_max_confinado_s": 120,  # Parte 4, provisório: só para a demonstração (NR-33: vem da permissão de entrada)
     "lotacao_max": 2,              # Parte 4, provisório: pessoas no espaço confinado
     "limite_bateria": 20.0,        # Parte 4, provisório: % abaixo do qual gera bateria_baixa
+    "amostra_s": 5.0,              # 6.1: o nó manda ao servidor uma posição por tag a cada 5 s (mapa de calor)
 }
 
 # Nível 6: servidor e banco (servidor.py, frente B)
-SERVIDOR = {}
+SERVIDOR = {
+    "banco": ":memory:",           # ou um arquivo, ex. "resultados/teste3.db"
+    # 6.2: a origem da configuração (C6) que vai aos nós no início e a cada mudança
+    "permissoes": {"ped-03": ["restrita"]},   # o mesmo "autorizados" do mapa
+    "limites": {},                 # vazio: os nós usam o bloco BORDA; a Parte 3 pode sobrescrever
+}
 
 # Nível 8: métricas (metricas.py, frente B; a 8.1 passa este bloco para Metricas)
 METRICAS = {

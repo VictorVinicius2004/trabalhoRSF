@@ -62,7 +62,8 @@ class Simulacao:
         self.nos = [NoBorda(n, self.planta, BORDA, self.barramento) for n in self.planta.nos()]
         self._no_por_id = {no.id: no for no in self.nos}
         self._colisoes = 0                     # quantos eventos de colisão já foram para os nós
-        self.servidor = Servidor(SERVIDOR)
+        self.servidor = Servidor(SERVIDOR, self.barramento)
+        self.servidor.enviar_config("inicio", 0.0)    # 6.2: a configuração inicial vai aos nós
         self.metricas = Metricas()
         self.sistema = sistema
         self.alertas = []                      # alertas do último passo (a tela pode ler)
@@ -105,6 +106,9 @@ class Simulacao:
                 gravou = self.radio.ligado(no.id) and self.servidor.gravar(ev)
                 if hasattr(no, "confirmar"):
                     no.confirmar(ev, bool(gravou))
+            if self.radio.ligado(no.id):                # 6.3: o nó está vivo; 6.1: amostras
+                self.servidor.batimento(no.id, len(no.fila), no.amostras, t)
+                no.amostras = []
         # os alertas também passam pelo rádio até o atuador (chega só o que o rádio entrega)
         entregues += self.radio.entregar(alertas, t)
         recebidos = [m for m in entregues if m.get("tipo") == "alerta"] if self.sistema else []

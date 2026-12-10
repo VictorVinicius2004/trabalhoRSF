@@ -56,6 +56,7 @@ class NoBorda:
         self.saiu = {}         # 5.7: id -> seq da mensagem em que a tag passou para outro nó
         self.ligados = {}      # (alvo, motivo) -> ação dos alertas ligados agora
         self.fila = []         # 5.5: eventos esperando o servidor confirmar
+        self.amostras = []     # 6.1: (tag, ts, x, y) a cada amostra_s, para o mapa de calor
         self.contador = 0      # para o id_evento
         self.versao = 0        # 5.6: versão da configuração em uso
         self.ignoradas = []    # 5.6: versões recebidas e ignoradas
@@ -93,6 +94,9 @@ class NoBorda:
             self.barramento.publicar(f"galpao/{self.area}/handover",
                                      {"id": id, "no": self.id, "seq": m["seq"]})
         st["msg"], st["hora"] = m, self.t
+        if self.t - st.get("amostra", -1e9) >= self.cfg["amostra_s"] - 1e-9:
+            st["amostra"] = self.t
+            self.amostras.append((id, m["ts"], m["x"], m["y"]))
         st["zonas"] = self.planta.zona_de(m["x"], m["y"])["zonas"]
         if m.get("sos"):                               # 5.4: SOS vira evento na hora
             self.evento("sos", [id], self.zona_de_risco(st), "botão SOS")
@@ -166,6 +170,8 @@ class NoBorda:
             if (alvo, motivo) not in quer:
                 del self.ligados[(alvo, motivo)]
                 alertas.append(self.c4(alvo, motivo, "desligado", acao))
+                if motivo == "sem_sinal" and alvo in self.tags:   # voltou a responder
+                    self.evento("sinal_voltou", [alvo], self.zona_de_risco(self.tags[alvo]))
         for motivo, (zona, detalhe, ids) in novos.items():   # um evento por motivo, com todos os ids
             self.evento(motivo, ids, zona, detalhe)
         return alertas
