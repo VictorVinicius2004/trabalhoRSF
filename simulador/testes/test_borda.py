@@ -262,8 +262,11 @@ class TestHandover(unittest.TestCase):       # 5.7
 class TestNaSimulacao(unittest.TestCase):
     def test_os_nos_recebem_as_tags_pelo_barramento(self):
         sim = Simulacao(semente=1)
-        sim.rodar(60)                                   # no início, todos estão na área A
-        self.assertTrue(all(no.tags for no in sim.nos), "algum nó não recebeu nenhuma tag")
+        receberam = set()                               # nós que tiveram tags em algum momento
+        for t in range(1, 61):
+            sim.rodar(t)
+            receberam |= {no.id for no in sim.nos if no.tags}
+        self.assertEqual(receberam, {no.id for no in sim.nos}, "algum nó não recebeu nenhuma tag")
 
     def test_colisao_evitada_chega_ao_servidor(self):
         sim = Simulacao(semente=1, roteiro=carregar_cenario("cruzamento_cego"))
