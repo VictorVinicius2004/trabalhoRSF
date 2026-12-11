@@ -12,3 +12,5 @@ simulador/resultados/*.db
 .idea/
 *.swp
 .DS_Store
+
+local/
